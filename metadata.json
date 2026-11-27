@@ -1,0 +1,8 @@
+{
+  "name": "RVITIANS Enterprise SaaS",
+  "description": "RVITians Software Engineering, Interactive 3D Architecture, AI Project Scoping Chatboard, and Developer Triage Platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

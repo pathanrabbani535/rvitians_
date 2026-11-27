@@ -1,0 +1,37 @@
+{
+  "referenceId": "RVIT-2026-00001",
+  "status": "submitted",
+  "draft": {
+    "clientName": "Rahul Kumar",
+    "organization": "Bella Italia Bistro",
+    "email": "rahul@bellaitalia.com",
+    "phone": "",
+    "projectTitle": "",
+    "projectType": "AI & Intelligent Automation Solution",
+    "projectGoal": "Create a restaurant website with online ordering and table reservations",
+    "recommendedService": "AI & Machine Learning",
+    "recommendedPlatform": "RVITians FlowEngine",
+    "features": [
+      "Interactive menu & online ordering",
+      "Online booking & reservations"
+    ],
+    "additionalRequirements": "",
+    "attachments": [],
+    "budgetRange": "",
+    "timeline": "",
+    "deploymentPreference": "Cloud (AWS / Azure)"
+  },
+  "payloadHash": "dee6a99b6c2f6ad0b6be2bfa43a51a35e9b9335599e15e99cae8c69026352529",
+  "sessionTokenHash": "29bc129c9fd447877e6eed465a3da0b30bfc42d571aba29aab6b2e86fec81d5d",
+  "createdAt": "2026-11-14T12:20:22.322Z",
+  "updatedAt": "2026-11-14T12:20:22.322Z",
+  "messages": [
+    {
+      "id": "282facec-f1ed-4a25-9610-61fa6328866e",
+      "sender": "system",
+      "authorName": "RVITians Intake Pod",
+      "content": "Project brief RVIT-2026-00001 logged under RVITians FlowEngine (AI & Machine Learning). An engineering lead will perform technical triage shortly.",
+      "createdAt": "2026-11-14T12:20:22.322Z"
+    }
+  ]
+}

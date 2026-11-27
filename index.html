@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RVITians — Software Engineering &amp; Technology Solutions</title>
+    <meta
+      name="description"
+      content="RVITians is an independent software engineering and technology solutions company building scalable software products, cloud infrastructure, and intelligent digital platforms."
+    />
+    <meta
+      name="keywords"
+      content="Software Engineering Company, Technology Solutions, Custom Software Development, Digital Innovation, RVITians"
+    />
+    <meta property="og:site_name" content="RVITians" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="RVITians — Building Technology. Creating Possibilities." />
+    <meta
+      property="og:description"
+      content="Independent software engineering and technology solutions company transforming business ideas into reliable, scalable digital products."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="RVITians — Software Engineering & Technology Solutions" />
+    <meta
+      name="twitter:description"
+      content="Custom software development, enterprise applications, AI workflows, cloud architecture, and digital product engineering."
+    />
+    <link rel="canonical" href="https://rvitians.com/" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "name": "RVITians",
+        "url": "https://rvitians.com",
+        "description": "Independent software engineering and technology solutions company focused on designing, engineering, deploying and maintaining intelligent digital products and business systems.",
+        "email": "ravilla.vamsikrishna@gmail.com",
+        "telephone": "+91 99512 22238",
+        "address": {
+          "@type": "PostalAddress",
+          "streetAddress": "RV Institute of Technology (Formerly Chebrolu Engineering College), Near Power Station, Chebrolu",
+          "addressLocality": "Guntur District",
+          "addressRegion": "Andhra Pradesh",
+          "postalCode": "522212",
+          "addressCountry": "IN"
+        }
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=Geist:wght@200;300;400;500;600;700&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('rvitians_theme');
+          if (t !== 'light') document.documentElement.classList.add('dark');
+        } catch (e) {
+          document.documentElement.classList.add('dark');
+        }
+      })();
+    </script>
+    <style>
+      @keyframes preOrbCw { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+      @keyframes preOrbCcw { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+      #pre-boot-loader {
+        position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 16px;
+        background: #F8FAFC;
+      }
+      html.dark #pre-boot-loader { background: #040813; }
+      #pre-boot-loader .cw { transform-origin: 110px 110px; animation: preOrbCw 5s linear infinite; }
+      #pre-boot-loader .ccw { transform-origin: 110px 110px; animation: preOrbCcw 3.4s linear infinite; }
+    </style>
+  </head>
+  <body class="bg-[#F8FAFC] text-[#0F172A] dark:bg-[#070B14] dark:text-[#F8FAFC] antialiased selection:bg-blue-600 selection:text-white">
+    <div id="root">
+      <div id="pre-boot-loader" aria-label="Loading RVITians">
+        <svg viewBox="0 0 220 220" width="142" height="142" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <g class="cw">
+            <circle cx="110" cy="110" r="98" stroke="#2563EB" stroke-opacity="0.22" stroke-width="1.25" />
+            <circle cx="110" cy="110" r="98" stroke="#2563EB" stroke-width="3.2" stroke-dasharray="124 44 74 52 146 176" />
+          </g>
+          <g class="ccw">
+            <circle cx="110" cy="110" r="79" stroke="#2563EB" stroke-opacity="0.16" stroke-width="20" stroke-dasharray="112 136 92 156" />
+            <circle cx="110" cy="110" r="64" stroke="#38BDF8" stroke-width="5.2" stroke-dasharray="86 38 42 26 98 112" />
+          </g>
+          <g class="cw">
+            <circle cx="110" cy="110" r="46" stroke="#38BDF8" stroke-opacity="0.8" stroke-width="3" stroke-dasharray="3.2 7.2" stroke-linecap="round" />
+            <circle cx="110" cy="110" r="24" stroke="#2563EB" stroke-width="4.2" stroke-dasharray="124 27" stroke-linecap="round" />
+          </g>
+          <circle cx="110" cy="110" r="3.4" fill="#38BDF8" />
+        </svg>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

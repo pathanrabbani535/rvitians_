@@ -1,0 +1,2119 @@
+#!/usr/bin/env python3
+"""
+RVIT Enterprise Website & AI Backend Service
+--------------------------------------------
+Combines production static asset delivery with the dedicated
+RVIT Project Communication & Requirements Assistant AI API.
+
+All AI keys, approved knowledge bases, and requirements extraction logic
+remain strictly secure on the backend.
+"""
+
+import http.server
+import socketserver
+import json
+import re
+import os
+import sys
+import hashlib
+import html
+import time
+import secrets
+import hmac
+import urllib.request
+import urllib.error
+import urllib.parse
+from datetime import datetime
+import threading
+
+# OpenRouter / OpenAI-compatible SDK (openai >= 1.0)
+try:
+    from openai import OpenAI as _OpenAIClient, APIError, APITimeoutError, APIConnectionError  # type: ignore
+    _OPENAI_SDK_AVAILABLE = True
+except ImportError:
+    _OPENAI_SDK_AVAILABLE = False
+
+DIRECTORY = os.path.dirname(os.path.abspath(__file__))
+
+def _load_env_file():
+    """Natively load key-value pairs from .env into os.environ if present."""
+    env_path = os.path.join(DIRECTORY, ".env")
+    if os.path.isfile(env_path):
+        try:
+            with open(env_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    k = k.strip()
+                    v = v.strip().strip("'\"")
+                    if k and k not in os.environ:
+                        os.environ[k] = v
+        except Exception:
+            pass
+
+_load_env_file()
+PORT = int(os.environ.get("PORT", 8000))
+
+# =============================================================================
+# APPROVED RVIT KNOWLEDGE BASE (STRICT - NEVER INVENT OUTSIDE THIS KNOWLEDGE)
+# =============================================================================
+APPROVED_RVIT_KNOWLEDGE = """
+APPROVED RVIT KNOWLEDGE BASE:
+- RVITians: The specialized software engineers, student developers, technical leads, and innovators at RVIT.
+- Organization: RVIT College Engineering Platform & Enterprise SaaS Solutions.
+- Capabilities: Enterprise SaaS architectures, Cloud Modernization (Cloud Cobalt solutions), Web applications, Mobile applications, Microservices, and AI integrations.
+- Development Model: Dedicated engineering pods supervised by senior technical leads and faculty mentorship. Work in agile sprints with bi-weekly demonstrations and client milestone check-ins.
+- Project Intake Process:
+  1. Requirement Scoping: Client explains their vision through this assistant.
+  2. Project Request Review: Client reviews and confirms a structured project brief.
+  3. Pod Assignment: RVITian technical leads evaluate the brief and allocate a matched developer pod.
+  4. Agile Delivery: Code repository access, staging environments, and production release.
+
+UNAVAILABLE INFORMATION (MUST NOT INVENT):
+- Exact number of active RVITians or individual developer rosters (State: "Information on exact developer headcount and individual pod rosters is determined during project allocation and is not currently available.")
+- Specific pricing, hourly rates, or fixed quotes (State: "Pricing and cost estimates are determined directly by the RVITian team after evaluating your finalized project specifications, and are not currently available here.")
+- Guaranteed completion dates or delivery promises (State: "Project timelines and delivery milestones are established directly with the RVITian team during scope finalization.")
+- Unverified third-party certifications or guarantees.
+"""
+
+# =============================================================================
+# RVIT AI BACKEND ENGINE
+# =============================================================================
+# =============================================================================
+# OPENROUTER CONFIGURATION
+# =============================================================================
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+OPENROUTER_DEFAULT_MODEL = "nvidia/nemotron-3-super-120b-a12b:free"
+OPENROUTER_TIMEOUT = 25  # seconds
+OPENROUTER_MAX_HISTORY = 20  # max conversation turns sent to LLM
+
+ADMIN_NOTIFICATION_EMAIL = os.environ.get("ADMIN_NOTIFICATION_EMAIL", "komalsaipoda@gmail.com")
+
+def dispatch_admin_email(subject, data_dict, heading="RVIT Service Automation Alert"):
+    """
+    Automated email dispatcher to administrator (komalsaipoda@gmail.com).
+    Runs asynchronously in a daemon thread so it never delays HTTP client requests.
+    Supports Resend API and FormSubmit API gateway.
+    """
+    def _worker():
+        try:
+            resend_key = os.environ.get("RESEND_API_KEY", "").strip()
+            rows_html = "".join([
+                f"<tr><td style='padding:10px 12px;border-bottom:1px solid #e2e8f0;color:#64748b;font-weight:600;width:160px;font-size:13px;'>{html.escape(str(k))}</td>"
+                f"<td style='padding:10px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:14px;'>{html.escape(str(v))}</td></tr>"
+                for k, v in data_dict.items() if v
+            ])
+            html_body = f"""
+            <div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;max-width:620px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,0.06);'>
+              <div style='background:#020044;color:#38bdf8;padding:22px 26px;'>
+                <h2 style='margin:0;font-size:20px;font-weight:700;'>⚡ RVITIANS Enterprise Platform</h2>
+                <p style='margin:6px 0 0;font-size:13px;color:#94a3b8;'>{html.escape(heading)}</p>
+              </div>
+              <div style='padding:26px;background:#ffffff;'>
+                <table style='width:100%;border-collapse:collapse;'>
+                  {rows_html}
+                </table>
+                <div style='margin-top:26px;padding-top:16px;border-top:1px solid #f1f5f9;display:flex;justify-content:space-between;align-items:center;'>
+                  <span style='font-size:12px;color:#94a3b8;'>Recipient: {ADMIN_NOTIFICATION_EMAIL}</span>
+                  <a href='https://saas-nn3c.onrender.com/admin/login.html' style='background:#0284c7;color:#ffffff;padding:9px 18px;border-radius:6px;text-decoration:none;font-size:13px;font-weight:600;'>View Admin Console</a>
+                </div>
+              </div>
+            </div>
+            """
+
+            # 1. Primary: Resend API if key is present
+            if resend_key:
+                try:
+                    payload = json.dumps({
+                        "from": "RVITIANS SaaS Alerts <onboarding@resend.dev>",
+                        "to": [ADMIN_NOTIFICATION_EMAIL],
+                        "subject": subject,
+                        "html": html_body
+                    }).encode("utf-8")
+                    req = urllib.request.Request(
+                        "https://api.resend.com/emails",
+                        data=payload,
+                        headers={
+                            "Authorization": f"Bearer {resend_key}",
+                            "Content-Type": "application/json",
+                            "User-Agent": "RVIT-Platform-Automation/1.0"
+                        }
+                    )
+                    with urllib.request.urlopen(req, timeout=12) as resp:
+                        print(f"[Email Dispatcher] Resend API delivered to {ADMIN_NOTIFICATION_EMAIL} (HTTP {resp.status})", flush=True)
+                        return
+                except Exception as resend_err:
+                    print(f"[Email Dispatcher] Resend warning: {resend_err}", flush=True)
+
+            # 2. Resilient Gateway: FormSubmit AJAX API
+            try:
+                gateway_payload = {
+                    "_subject": subject,
+                    "_template": "table",
+                    "_captcha": "false",
+                    **data_dict
+                }
+                req = urllib.request.Request(
+                    f"https://formsubmit.co/ajax/{ADMIN_NOTIFICATION_EMAIL}",
+                    data=json.dumps(gateway_payload).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Accept": "application/json",
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) RVIT-Automation"
+                    }
+                )
+                with urllib.request.urlopen(req, timeout=12) as resp:
+                    print(f"[Email Dispatcher] Gateway delivered email to {ADMIN_NOTIFICATION_EMAIL} (HTTP {resp.status})", flush=True)
+            except Exception as gateway_err:
+                print(f"[Email Dispatcher] Gateway notice: {gateway_err}", flush=True)
+
+        except Exception as outer_err:
+            print(f"[Email Dispatcher] Execution error: {outer_err}", flush=True)
+
+    thread = threading.Thread(target=_worker, daemon=True)
+    thread.start()
+
+
+class RvitAiEngine:
+    def __init__(self):
+        # OpenRouter configuration (read-only from environment — never logged)
+        self._or_key = os.environ.get("OPENROUTER_API_KEY") or ""
+        self._or_model = os.environ.get("OPENROUTER_MODEL") or OPENROUTER_DEFAULT_MODEL
+        self._or_client = None
+        self._or_available = False
+        self._init_openrouter_client()
+
+    def _init_openrouter_client(self):
+        """Initialises the OpenRouter client if SDK and API key are available."""
+        if not _OPENAI_SDK_AVAILABLE:
+            print("[RVIT AI] OpenAI SDK not installed — using rule-based fallback.", flush=True)
+            return
+        if not self._or_key:
+            print("[RVIT AI] OPENROUTER_API_KEY not set — using rule-based fallback.", flush=True)
+            return
+        try:
+            self._or_client = _OpenAIClient(
+                api_key=self._or_key,
+                base_url=OPENROUTER_BASE_URL,
+                timeout=OPENROUTER_TIMEOUT,
+                default_headers={
+                    "X-Title": "RVIT AI Chatboard",
+                    "HTTP-Referer": "https://rvitians.com",
+                },
+            )
+            self._or_available = True
+            print(f"[RVIT AI] OpenRouter client ready. Model: {self._or_model}", flush=True)
+        except Exception as exc:
+            print(f"[RVIT AI] OpenRouter client init error: {type(exc).__name__} — using rule-based fallback.", flush=True)
+
+    def build_system_prompt(self, context):
+        """Constructs a strict, context-aware system prompt for the LLM."""
+        # Summarise known context so the model doesn't re-ask
+        known = []
+        if context.get("clientName"):
+            known.append(f"- Client name: {context['clientName']}")
+        if context.get("organization"):
+            known.append(f"- Organisation: {context['organization']}")
+        if context.get("email"):
+            known.append(f"- Email: {context['email']}")
+        if context.get("phone"):
+            known.append(f"- Phone: {context['phone']}")
+        if context.get("projectType"):
+            known.append(f"- Project type: {context['projectType']}")
+        if context.get("projectGoal"):
+            known.append(f"- Project goal: {context['projectGoal']}")
+        if context.get("requirements"):
+            req_list = ", ".join(context["requirements"][:10])
+            known.append(f"- Requirements identified so far: {req_list}")
+        if context.get("additionalRequirements"):
+            known.append(f"- Additional requirements: {context['additionalRequirements']}")
+        if context.get("timeline"):
+            known.append(f"- Timeline: {context['timeline']}")
+        if context.get("budget"):
+            known.append(f"- Budget: {context['budget']}")
+
+        known_block = ("\n".join(known)) if known else "None yet."
+
+        client_name = context.get('clientName') or 'there'
+
+        # Determine the immediate next question to ask
+        if not context.get("clientName"):
+            next_task = "Ask the client for their name and business or organization name (if any) in a friendly greeting."
+        elif not context.get("projectGoal") and not context.get("requirements"):
+            next_task = f"Acknowledge {client_name}'s name, and ask what kind of website, app, or software they want to build and what key features they need."
+        elif not context.get("email") and not context.get("phone"):
+            next_task = f"Acknowledge {client_name}'s project idea, mention that you have saved it into the Project Request on the left, and ask for their contact details (email address or phone number) so our RVITian developers can reach out."
+        else:
+            next_task = f"Thank {client_name}, let them know all their details are saved in the Project Request panel on the left, and guide them to review the panel and click the **[ CONFIRM & SEND TO RVITIANS ]** button to submit their request directly to the developer team."
+
+        return f"""You are the RVIT Project Communication Assistant chatting directly with {client_name} in live chat.
+Speak directly to {client_name} in simple, friendly, everyday English.
+
+Current client: {client_name}
+Known details:
+{known_block}
+
+## YOUR IMMEDIATE TASK FOR THIS MESSAGE:
+{next_task}
+
+## APPROVED RVIT KNOWLEDGE
+{APPROVED_RVIT_KNOWLEDGE}
+
+## ABSOLUTE CONVERSATIONAL RULES:
+- Focus solely on asking friendly questions about what {client_name} needs, or guiding them to submit their request.
+- DO NOT dump project summaries, architecture overviews, tech stacks, or feature lists in chat. All project details are already displayed in the Project Request panel on the left.
+- DO NOT recall or recount past messages. NEVER say "Let me recall", "First he said", "Looking back", "From the conversation", or "Okay, {client_name} has mentioned".
+- DO NOT output your thoughts, planning, notes to self, or reasoning steps.
+- DO NOT speak about {client_name} in the third person ("the user", "he said", "his shop"). Speak directly to {client_name} as "you".
+- If asked about pricing: explain in plain English that prices are calculated after reviewing their exact project plan.
+- If asked about developer count: state that developer headcount is determined during project allocation and is not currently available.
+- If asked about RVITians: state that RVITians are the specialized software engineers and student developers at RVIT College guided by experienced technical leads.
+- If the user asks for a website or app in vague terms: clarify what kind of website or app they need and what key features they'd like included.
+- Keep your reply short (1 to 3 friendly sentences) in warm, everyday English.
+- Output ONLY the final message you want {client_name} to see on screen.
+"""
+
+    @staticmethod
+    def clean_llm_reply(reply_text):
+        """
+        Sanitizes raw LLM output from OpenRouter:
+        1. Strips XML-like reasoning/thinking tags (<think>, <thought>, <reasoning>, etc.).
+        2. Strips unclosed thinking tags if cut off.
+        3. Strips markdown thought blocks (```thought ... ```).
+        4. Detects and removes natural language internal monologue preambles
+           (e.g., "Okay, let's see...", "Let me recall...", "The user mentioned...").
+        5. Returns None if the response is pure internal monologue or empty,
+           allowing automatic fallback to the deterministic assistant response.
+        """
+        if not reply_text or not isinstance(reply_text, str):
+            return None
+
+        cleaned = reply_text.strip()
+
+        # 1. Strip explicit XML tags: <think>...</think>, <thought>...</thought>, etc.
+        cleaned = re.sub(
+            r'<(?:think|thought|reasoning|reflection|internal|planning)>[\s\S]*?</(?:think|thought|reasoning|reflection|internal|planning)>',
+            '',
+            cleaned,
+            flags=re.IGNORECASE
+        ).strip()
+
+        # 2. Strip unclosed <think> or <thought> if cut off or at start
+        cleaned = re.sub(
+            r'^<(?:think|thought|reasoning|reflection|internal|planning)>[\s\S]*?(?:$|(?=\n\n(?:Hi|Hello|Hey|Welcome|Thanks|Thank\s+you|[A-Z][a-z]+,)))',
+            '',
+            cleaned,
+            flags=re.IGNORECASE
+        ).strip()
+
+        # 3. Strip ```thought or ```thinking markdown code blocks
+        cleaned = re.sub(r'```(?:thought|thinking|reasoning)[\s\S]*?```', '', cleaned, flags=re.IGNORECASE).strip()
+
+        if not cleaned:
+            return None
+
+        thinking_indicators = [
+            re.compile(r"\b(?:Okay|Ok|Alright|Now),\s*let['’]?s\s*see\b", re.IGNORECASE),
+            re.compile(r"\b(?:Let['’]?s\s*see)\b", re.IGNORECASE),
+            re.compile(r"\bLet\s+me\s+(?:recall|unpack|check|think|review|craft|see|analyze)\b", re.IGNORECASE),
+            re.compile(r"\b(?:Thinking\s*Process|Thought\s*Process|Internal\s*Monologue|Analysis:|Reasoning\s*(?:Steps)?)\b", re.IGNORECASE),
+            re.compile(r"\b(?:The\s+(?:user|client)|[A-Z][a-z]+)\s+(?:has\s+)?(?:mentioned|said|wants|replied|responded|provided|shared|described|confirmed|repeated)\b", re.IGNORECASE),
+            re.compile(r"\b(?:According\s+to\s+the\s+rules|The\s+instructions\s+say|The\s+system\s+says|ALREADY\s+KNOWN\s+CONTEXT|approved\s+context|per\s+the\s+instructions)\b", re.IGNORECASE),
+            re.compile(r"\b(?:step-by-step\s+collection\s+process|Next\s+step\s+is|The\s+next\s+items?\s+after)\b", re.IGNORECASE),
+            re.compile(r"\b(?:I\s+already\s+have|I\s+haven['’]?t\s+asked|I\s+shouldn['’]?t\s+ask|I\s+need\s+to\s+(?:ask|follow|clarify|confirm|know)|I\s+should\s+(?:ask|clarify|confirm|interpret|acknowledge)|So\s+I\s+should)\b", re.IGNORECASE),
+            re.compile(r"\b(?:User['’]?s\s+messages?:|In\s+my\s+last\s+message|Looking\s+back\s+at\s+my\s+last\s+response|Then\s+after\s+my\s+greeting|Then\s+I\s+asked|I\s+asked:|His\s+response:|Her\s+response:|Their\s+response:|he\s+said|he\s+replied|he\s+repeated|he\s+hasn['’]?t\s+answered|overwhelm\s+him)\b", re.IGNORECASE),
+            re.compile(r"\b(?:from\s+the\s+conversation|Wait,\s+looking\s+back:|looking\s+back:)\b", re.IGNORECASE),
+            re.compile(r"\b(?:So\s+far,\s+I\s+have|from\s+context|core\s+information|Let\s+me\s+craft\s+a\s+response|So\s+my\s+next\s+question\s+should\s+be)\b", re.IGNORECASE),
+            re.compile(r'^(?:First|Second|Third|Next):\s*["\']', re.IGNORECASE),
+            re.compile(r'^(?:User|Client|Assistant|System):\s*', re.IGNORECASE),
+            re.compile(r'^(?:Client\s+name|Project\s+type|Project\s+goal|Requirements\s+identified|Main\s+features|Contact\s+details)\s*[-:]', re.IGNORECASE),
+        ]
+
+        def _is_thinking_p(p_text):
+            if not p_text:
+                return True
+            return any(pat.search(p_text) for pat in thinking_indicators)
+
+        client_opener = re.compile(
+            r'^(?:'
+            r'(?:Hi|Hello|Hey|Greetings|Welcome)\b[^\n]*|'
+            r'Thanks?\s+(?:you|for)\b[^\n]*|'
+            r'That(?:\'s|\s+is)\s+(?:great|wonderful|awesome|fantastic|exciting|delicious)\b[^\n]*|'
+            r'Got\s+it[!,.]|'
+            r'Awesome[!,\.]|Wonderful[!,\.]|Great[!,\.]|'
+            r'Could\s+you\s+(?:please\s+)?tell\s+me\b[^\n]*|'
+            r'Do\s+you\s+have\s+a\s+(?:name|business|company|brand|website)\b[^\n]*|'
+            r'What\s+is\s+the\s+name\s+of\b[^\n]*|'
+            r'What\s+features\s+would\s+you\s+like\b[^\n]*'
+            r')',
+            re.IGNORECASE
+        )
+
+        paragraphs = [p.strip() for p in cleaned.split("\n\n") if p.strip()]
+        if not paragraphs:
+            return None
+
+        first_p = paragraphs[0]
+        if _is_thinking_p(first_p):
+            # Monologue detected at start: find where real client address begins
+            real_reply_idx = None
+            for i, p in enumerate(paragraphs):
+                if not _is_thinking_p(p) and client_opener.search(p):
+                    real_reply_idx = i
+                    break
+
+            if real_reply_idx is None:
+                # The entire generation was internal monologue
+                return None
+
+            candidate_paragraphs = []
+            for p in paragraphs[real_reply_idx:]:
+                if not _is_thinking_p(p) and not re.search(r'(?:Project Summary|Recommended (?:Tools|Tech Stack))', p, re.IGNORECASE):
+                    candidate_paragraphs.append(p)
+
+            if not candidate_paragraphs:
+                return None
+
+            cleaned = "\n\n".join(candidate_paragraphs).strip()
+        else:
+            # Filter out any summary or thinking blocks
+            filtered = [p for p in paragraphs if not _is_thinking_p(p) and not re.search(r'(?:Project Summary|Recommended (?:Tools|Tech Stack))', p, re.IGNORECASE)]
+            if not filtered:
+                return None
+            cleaned = "\n\n".join(filtered).strip()
+
+        # Sanity check: ensure no thinking markers remain
+        if any(pat.search(cleaned) for pat in thinking_indicators):
+            return None
+
+        if len(cleaned) < 15:
+            return None
+
+        return cleaned
+
+    def call_openrouter_llm(self, message, history, context):
+        """
+        Calls OpenRouter with the conversation history and system prompt.
+        Returns (reply_text, used_llm) where used_llm is True if LLM was used.
+        Falls back gracefully on any error.
+        """
+        if not self._or_available or not self._or_client:
+            return None, False
+
+        try:
+            # Build messages list: system + recent conversation history + current message
+            messages = [{"role": "system", "content": self.build_system_prompt(context)}]
+
+            # Add conversation history (cap at OPENROUTER_MAX_HISTORY turns)
+            recent_history = (history or [])[-OPENROUTER_MAX_HISTORY:]
+            for h_msg in recent_history:
+                sender = str(h_msg.get("sender", "") or h_msg.get("senderType", "")).upper()
+                content = str(h_msg.get("content", "") or h_msg.get("text", "")).strip()
+                if not content:
+                    continue
+                if sender in ("CLIENT", "USER"):
+                    messages.append({"role": "user", "content": content})
+                elif sender in ("AI", "ASSISTANT", "RVIT PROJECT COMMUNICATION ASSISTANT"):
+                    messages.append({"role": "assistant", "content": content})
+
+            # Add the current user message
+            messages.append({"role": "user", "content": message})
+
+            # Attempt completion with reasoning token exclusion
+            try:
+                response = self._or_client.chat.completions.create(
+                    model=self._or_model,
+                    messages=messages,
+                    max_tokens=1000,
+                    temperature=0.7,
+                    extra_body={
+                        "reasoning": {
+                            "effort": "none",
+                            "exclude": True
+                        }
+                    }
+                )
+            except Exception:
+                # If provider rejects reasoning config, proceed with standard create
+                response = self._or_client.chat.completions.create(
+                    model=self._or_model,
+                    messages=messages,
+                    max_tokens=1000,
+                    temperature=0.7,
+                )
+
+            raw_reply = ""
+            if response.choices and response.choices[0].message:
+                raw_reply = (response.choices[0].message.content or "").strip()
+
+            reply = self.clean_llm_reply(raw_reply)
+
+            if reply:
+                print(f"[RVIT AI] OpenRouter response received & verified clean. Model: {self._or_model}, Tokens: {getattr(response.usage, 'total_tokens', 'N/A')}", flush=True)
+                return reply, True
+
+            print("[RVIT AI] OpenRouter returned empty content or pure internal thinking — falling back.", flush=True)
+            return None, False
+
+        except APITimeoutError:
+            print("[RVIT AI] OpenRouter timeout — falling back to rule-based engine.", flush=True)
+            return None, False
+        except APIConnectionError as exc:
+            print(f"[RVIT AI] OpenRouter connection error: {type(exc).__name__} — falling back.", flush=True)
+            return None, False
+        except APIError as exc:
+            print(f"[RVIT AI] OpenRouter API error {getattr(exc, 'status_code', '?')}: {type(exc).__name__} — falling back.", flush=True)
+            return None, False
+        except Exception as exc:
+            print(f"[RVIT AI] Unexpected error calling OpenRouter: {type(exc).__name__} — falling back.", flush=True)
+            return None, False
+
+    def process_chat(self, message, history, context):
+        """
+        Main processing method.
+        1. Always runs extract_entities() to update structured context from the message.
+        2. Tries OpenRouter LLM for a real AI response.
+        3. Falls back to the built-in deterministic engine if LLM is unavailable or fails.
+        """
+        text = (message or "").strip()
+        lower = text.lower()
+
+        # Always extract structured entities from every message
+        updated_context = self.extract_entities(text, context)
+
+        # Try OpenRouter LLM first
+        llm_reply, used_llm = self.call_openrouter_llm(text, history, updated_context)
+
+        if used_llm and llm_reply:
+            reply_text = llm_reply
+        else:
+            # Fallback: deterministic rule-based engine
+            if self._or_available and not used_llm:
+                # LLM was available but call failed — add soft notice prefix only if it's not a retry
+                fallback_intro = ""
+                reply_text = fallback_intro + self.generate_assistant_reply(text, lower, history, updated_context)
+            else:
+                reply_text = self.generate_assistant_reply(text, lower, history, updated_context)
+
+        return {
+            "response": reply_text,
+            "project_request": updated_context,
+            "ai_provider": "openrouter" if used_llm else "rule-based",
+        }
+
+    def generate_project_analysis(self, context):
+        """
+        Creates a clean, simple acknowledgement of project details
+        and asks for contact details (email or phone number) to connect with our RVITian developers.
+        """
+        client_name = context.get('clientName') or 'there'
+        project_type = context.get('projectType') or 'website or application'
+        org_label = f" from **{context.get('organization')}**" if context.get('organization') else ""
+
+        return (
+            f"Great, **{client_name}**{org_label}! I have saved your {project_type} details into the **Project Request** panel on the left.\n\n"
+            f"To finish setting up your request, could you please share your **contact details (Email address or Phone number)** "
+            f"so our RVITian developers can reach out to you?"
+        )
+
+    def generate_assistant_reply(self, text, lower, history, context):
+        """
+        Generates strict, non-invented responses tailored to RVIT project scoping in plain, normal English.
+        Natural 4-stage flow:
+        1. First ask client details (Name, Organization)
+        2. Then ask about project details (Project Type, Goal, Features)
+        3. Acknowledge needs and ask for contact details (Email or Mobile number)
+        4. Guide client on how to review, submit, and confirm request
+        """
+        # Guard 0: Unrelated / Off-topic inquiries
+        unrelated_patterns = [
+            r'\b(capital of|weather in|weather today|tell me a joke|write a poem|who won the|recipe for|president of|prime minister of|translate to|solve this math|trivia)\b',
+            r'\b(funny joke|sing a song|who is elon|who is messi|who is ronaldo|what is the meaning of life)\b'
+        ]
+        if any(re.search(p, lower) for p in unrelated_patterns):
+            return ("I am the **RVIT Project Communication Assistant**. I help you plan websites, apps, and software projects, and connect you directly with our RVITian developers.\n\n"
+                    "How can I help you with your website or software project today?")
+
+        # Guard 0.5: Highly ambiguous / vague single-phrase requests
+        if lower.strip() in ['a website', 'build a website', 'make it fast', 'i want something good', 'an app', 'build an app', 'need software', 'software']:
+            return ("Sounds great! To help us get a clear picture of what you want to build, could you clarify:\n\n"
+                    "1. What kind of website or app do you need (for example: online store, restaurant site, SaaS, or company portal)?\n"
+                    "2. What is the main problem it solves for your users?\n"
+                    "3. Are there any specific features or tools you'd like included?")
+
+        # Guard 1: Questions asking to invent counts, pricing, or guarantees
+        if re.search(r'\b(how many (rvitians|developers|students)|number of (rvitians|developers)|pricing|how much does it cost|hourly rate|cost|exact price|guarantee|promise|free)\b', lower):
+            if any(w in lower for w in ['how many', 'number of', 'headcount']):
+                return ("Information on exact developer headcount and individual pod rosters is determined during project allocation and is not currently available.\n\n"
+                        "We assign dedicated developer teams based on the specific skills your project needs "
+                        "once your project request is submitted.\n\n"
+                        "Would you like to continue describing your project requirements?")
+            if any(w in lower for w in ['price', 'pricing', 'cost', 'rate', 'how much']):
+                return ("Every project is unique, so we provide custom, transparent estimates after reviewing your project plan.\n\n"
+                        "Do you have a target budget in mind that you'd like us to note down in your project request?")
+
+        # Guard 2: Questions about RVITians
+        if any(term in lower for term in ['who are rvit', 'tell me about rvit', 'about rvit', 'what is rvit', 'what are rvit']):
+            return ("**RVITians** are the specialized software engineers, student developers, and technical innovators at RVIT.\n\n"
+                    "We build modern websites, mobile apps, and cloud software guided by experienced technical leads and mentors.\n\n"
+                    "Would you like to start a project with our team? To begin, what is your **Name** and **Organization / Company**?")
+
+        # Guard 3: Process and workflow
+        if any(term in lower for term in ['how does the process work', 'how do you work', 'process', 'steps', 'workflow']):
+            return ("Working with us is simple and transparent in 4 steps:\n\n"
+                    "1. **Share your idea**: Tell us what you want to build right here in chat.\n"
+                    "2. **Review your plan**: We create a clear plan with recommended features and tools.\n"
+                    "3. **Connect with the team**: We assign your project to our dedicated developers and tech lead.\n"
+                    "4. **Build & launch**: We develop your project in clear milestones with regular updates.\n\n"
+                    "To get started, what is your **Name** and **Organization / Company**?")
+
+        # Guard 4: Invalid Email Attempt detection
+        if '@' in text and not context.get('email'):
+            email_attempt = re.search(r'\S+@\S+', text)
+            if email_attempt and not re.search(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', text):
+                return ("That doesn't look like a complete email address. Could you please double check it and share your email address or mobile phone number?")
+
+        has_client = bool(context.get('clientName'))
+        has_project = bool(context.get('projectGoal') or context.get('requirements') or context.get('projectType'))
+        has_contact = bool(context.get('email') or context.get('phone'))
+
+        # STAGE 1: Need Client Details (Name & Organization)
+        if not has_client:
+            # If client described a project upfront in first message
+            if has_project:
+                pt = context.get('projectType') or 'software'
+                return (f"Great! I'd love to help you build your **{pt}** website.\n\n"
+                        f"To get started, what is your **Name** and **Organization / Company**?")
+            # General initial greeting or project kick-off
+            return ("Hello! Welcome to **RVIT AI**.\n\n"
+                    "I'm here to help you turn your idea into a clear project plan and connect you with our developer team.\n\n"
+                    "To get started, what is your **Name** and **Organization / Company**?")
+
+        # STAGE 2: Client Details Known, Need Project Details
+        if not has_project:
+            # Guard for vague input
+            if lower.strip() in ['a website', 'build a website', 'make it fast', 'i want something good', 'an app', 'build an app', 'need software', 'software']:
+                return (f"Understood, {context.get('clientName')}! To help our developers plan this accurately, could you tell me:\n\n"
+                        f"1. What kind of website or app are you looking to build (e.g. online store, restaurant booking, SaaS, or company portal)?\n"
+                        f"2. What is the main goal or problem it will solve?\n"
+                        f"3. What are the key features you want included?")
+            org_str = f" from **{context.get('organization')}**" if context.get('organization') else ""
+            return (f"Nice to meet you, **{context.get('clientName')}**{org_str}!\n\n"
+                    f"Now, tell me about your **project idea** in your own words:\n\n"
+                    f"1. What kind of application, software, or website do you want to build?\n"
+                    f"2. What will it do for your users or customers?\n"
+                    f"3. What key features do you need (for example: user accounts, online ordering, reservations, payments, or an admin dashboard)?")
+
+        # STAGE 3: Project Details Provided, Need Contact Details -> ANALYSE FIRST, THEN ASK CONTACT
+        if not has_contact:
+            return self.generate_project_analysis(context)
+
+        # STAGE 4: Contact Details (Email / Phone) Provided -> Confirmation & Ready to Submit
+        client_name = context.get('clientName') or 'there'
+        contact_items = [context.get('email'), context.get('phone')]
+        contact_str = ' • '.join([p for p in contact_items if p])
+
+        # If user also provided timeline / budget
+        if any(w in lower for w in ['weeks', 'months', 'asap', 'q1', 'q2', 'q3', 'q4', 'urgent', 'days']):
+            return (f"Noted the timeline, **{client_name}**! I have updated your project details.\n\n"
+                    f"You can review your complete plan in the **Project Request** panel on the left. "
+                    f"When you're ready, click **[ CONFIRM & SEND TO RVITIANS ]** to send your request directly to our developer team.")
+
+        return (f"Thank you, **{client_name}**! All your project details and contact info ({contact_str}) have been saved in the **Project Request** panel on the left.\n\n"
+                f"👉 **How to submit and confirm your request:**\n"
+                f"1. Please review your details in the **Project Request** panel on the left.\n"
+                f"2. When you're ready, click **[ CONFIRM & SEND TO RVITIANS ]** at the bottom of the panel.\n\n"
+                f"Once submitted, our RVITian developers will receive your project request immediately and reach out to you!")
+
+    def extract_entities(self, text, current):
+        """
+        Extracts structured domain, contact (Name, Email, Phone), goal, and requirements from client input.
+        Never invents values. Strictly validates and checks existing context.
+        """
+        c = dict(current or {})
+        lower = text.lower()
+
+        # Email Extraction with validation
+        email_match = re.search(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', text)
+        if email_match:
+            c['email'] = email_match.group(0)
+
+        # Phone Number Extraction (E.164, Indian 10-digit mobile, and international formats)
+        text_for_phone = re.sub(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', '', text)
+        phone_match = re.search(r'(\+?[0-9]{1,3}[-.\s]?)?\(?[0-9]{3}\)?[-.\s]?[0-9]{3}[-.\s]?[0-9]{4}|\b[6-9][0-9]{9}\b|\+?[0-9]{10,14}', text_for_phone)
+        if phone_match and not c.get('phone'):
+            c['phone'] = phone_match.group(0).strip()
+
+        # Organization Extraction
+        org_match = re.search(r'(?:from|at|company:?|organization:?|representing|brand:?)\s+([A-Za-z0-9\s&.,\'-]{2,30})', text, re.IGNORECASE)
+        if org_match and not c.get('organization'):
+            raw_org = org_match.group(1).strip().strip('.,')
+            if not any(w in raw_org.lower() for w in ['scratch', 'today', 'rvit', 'here', 'now', 'the']):
+                c['organization'] = raw_org.title()
+
+        # Name Extraction
+        text_for_name = re.sub(r'\b(?:from|at|company:?|organization:?|representing)\s+.*', '', text, flags=re.IGNORECASE).strip()
+        name_match = re.search(r'(?:my name is|i am|this is|i\'m|name:?|call me)\s+([A-Za-z]{2,20}(?:\s+[A-Za-z]{2,20})?)', text_for_name, re.IGNORECASE)
+        if name_match and not c.get('clientName'):
+            c['clientName'] = name_match.group(1).strip().title()
+        elif not c.get('clientName') and not email_match and not phone_match:
+            clean_txt = text_for_name
+            words = clean_txt.split()
+            if 1 <= len(words) <= 3 and not any(w in lower for w in ['build', 'website', 'app', 'want', 'need', 'yes', 'no', 'hi', 'hello', 'hey', 'start', 'project', 'thanks', 'thank']):
+                c['clientName'] = clean_txt.strip().title()
+
+        # Composite Client String
+        parts = [c.get('clientName'), c.get('organization'), c.get('email'), c.get('phone')]
+        clean_parts = [p for p in parts if p]
+        if clean_parts:
+            c['client'] = ' • '.join(clean_parts)
+
+        # Project Name
+        project_name_match = re.search(r'(?:called|named|project is|website for)\s+["\']?([A-Za-z0-9\s&]{2,30})["\']?', text, re.IGNORECASE)
+        if project_name_match and not c.get('project'):
+            c['project'] = project_name_match.group(1).strip().title()
+
+        # Project Type
+        if any(w in lower for w in ['restaurant', 'cafe', 'food', 'dining', 'bistro']):
+            c['projectType'] = 'Restaurant & Hospitality Web Portal'
+        elif any(w in lower for w in ['saas', 'multi-tenant', 'b2b', 'enterprise']):
+            c['projectType'] = 'Enterprise SaaS Architecture'
+        elif any(w in lower for w in ['cloud', 'aws', 'azure', 'devops', 'kubernetes']):
+            c['projectType'] = 'Cloud Modernization & Infrastructure'
+        elif any(w in lower for w in ['ai', 'automation', 'machine learning', 'bot', 'llm']):
+            c['projectType'] = 'AI & Intelligent Automation Solution'
+        elif any(w in lower for w in ['ecommerce', 'e-commerce', 'shop', 'store', 'cart']):
+            c['projectType'] = 'E-Commerce & Digital Storefront'
+        elif any(w in lower for w in ['mobile', 'ios', 'android']):
+            c['projectType'] = 'Mobile Application (iOS / Android)'
+        elif not c.get('projectType') and any(w in lower for w in ['website', 'web app', 'portal']):
+            c['projectType'] = 'Custom Web Application'
+
+        # Project Goal
+        project_descriptors = [
+            'build', 'develop', 'create', 'redesign', 'portal', 'platform', 
+            'dashboard', 'system', 'application', 'software', 'store', 'shop', 
+            'ecommerce', 'e-commerce', 'restaurant', 'saas', 'ordering', 'booking', 
+            'telemedicine', 'tracking', 'management', 'inventory', 'marketplace'
+        ]
+        is_client_intro_only = bool(name_match or org_match) and not any(w in lower for w in project_descriptors)
+        is_contact_only = bool(email_match or phone_match) and not any(w in lower for w in project_descriptors)
+        
+        generic_greeting_phrases = [
+            'hi', 'hello', 'hey', 'start a project', 'start project', 'new project', 
+            'i want to start', 'want to start', 'good morning', 'good afternoon', 'good evening',
+            'how are you', 'help me', 'can you help', 'i need help', 'greetings'
+        ]
+        is_generic_greeting = any(lower.strip().startswith(g) or g in lower for g in generic_greeting_phrases) and not any(k in lower for k in ['restaurant', 'saas', 'ecommerce', 'e-commerce', 'shop', 'store', 'mobile app', 'ios', 'android', 'patient portal', 'ordering', 'booking', 'tracking', 'dashboard for', 'system for', 'platform for', 'website for', 'build a', 'create a', 'develop a'])
+
+        if not c.get('projectGoal') and len(text) > 15 and '?' not in text and not is_client_intro_only and not is_contact_only and not is_generic_greeting:
+            if any(w in lower for w in project_descriptors) or (c.get('clientName') and len(text.split()) >= 4):
+                c['projectGoal'] = text.strip()
+
+        # Discrete Requirements
+        if c.get('projectGoal') and len(text) > 15 and '?' not in text and text != c.get('projectGoal') and not is_contact_only and not is_client_intro_only:
+            reqs = list(c.get('requirements') or [])
+            items = re.split(r'[\n;•]|\band\b', text)
+            for item in items:
+                clean_item = item.strip().strip('-*• ')
+                if len(clean_item) > 8 and clean_item.lower() not in [r.lower() for r in reqs]:
+                    reqs.append(clean_item)
+            c['requirements'] = reqs
+
+        # Additional Requirements
+        if any(w in lower for w in ['stripe', 'razorpay', 'paypal', 'payment', 'whatsapp', 'sms', 'seo', 'responsive', 'analytics', 'database', 'postgres', 'react', 'node']):
+            addl = c.get('additionalRequirements', '')
+            matched_tech = [t for t in ['Stripe payment gateway', 'Razorpay', 'WhatsApp notifications', 'SEO optimization', 'Mobile responsive UI', 'PostgreSQL database'] if any(k in lower for k in t.lower().split())]
+            if matched_tech:
+                new_addl = ', '.join(matched_tech)
+                c['additionalRequirements'] = f"{addl}; {new_addl}".strip('; ') if addl else new_addl
+
+        # Timeline & Budget
+        timeline_match = re.search(r'([0-9]+\s*(?:weeks?|months?|days?|year)|q[1-4]|asap|urgent)', lower)
+        if timeline_match and not c.get('timeline'):
+            c['timeline'] = f"Target Launch: {timeline_match.group(0).capitalize()}"
+
+        budget_match = re.search(r'(\$|€|₹|usd|inr)\s?([0-9,]+k?)|([0-9,]+k?)\s?(usd|dollars|inr|rupees|budget)', lower)
+        if budget_match and not c.get('budget'):
+            c['budget'] = f"Budget Horizon: {budget_match.group(0)}"
+
+        other_items = [c.get('timeline'), c.get('budget')]
+        c['otherInformation'] = ' • '.join([item for item in other_items if item])
+
+        # Ambiguities
+        ambiguities = []
+        if not c.get('projectType'):
+            ambiguities.append("Project Type is ambiguous")
+        if not c.get('clientName'):
+            ambiguities.append("Client Name is required")
+        if not (c.get('email') or c.get('phone')):
+            ambiguities.append("Client Email or Phone number is required")
+        c['ambiguities'] = ambiguities
+
+        c['status'] = 'In Progress' if (c.get('projectGoal') or c.get('requirements')) else 'Draft'
+        return c
+
+    def generate_ai_summary(self, conversation, request_data):
+        """
+        Synthesizes a structured AI summary derived directly from the actual client conversation
+        and extracted specifications, tailored for the RVITian developer team.
+        """
+        client_msgs = [m.get("content", "").strip() for m in conversation if m.get("sender") in ("CLIENT", "user") and m.get("content", "").strip()]
+        goal = request_data.get("projectGoal", "").strip()
+        project_type = request_data.get("projectType", "Custom Application")
+        client_name = request_data.get("client", "Client")
+        reqs = request_data.get("requirements", [])
+        addl = request_data.get("additionalRequirements", "")
+
+        summary_parts = []
+        if client_msgs:
+            first_msg = client_msgs[0]
+            summary_parts.append(f"Client ({client_name}) initiated consultation for a {project_type} stating: \"{first_msg[:160]}\".")
+            if goal and goal.lower() not in first_msg.lower():
+                summary_parts.append(f"Primary operational objective: {goal}.")
+        else:
+            summary_parts.append(f"Client requested a {project_type} with objective: {goal}.")
+
+        if reqs:
+            summary_parts.append(f"Key modules identified during intake: {', '.join(reqs[:5])}.")
+        if addl:
+            summary_parts.append(f"Technical considerations noted: {addl}.")
+
+        return " ".join(summary_parts)
+
+ai_engine = RvitAiEngine()
+
+# =============================================================================
+# SECURE RVIT PROJECT REQUEST REPOSITORY & DEVELOPER SYSTEM HANDOFF
+# =============================================================================
+DEVELOPER_AUTH_TOKEN = os.environ.get("RVIT_DEVELOPER_KEY", "")
+SUBMISSIONS_DIR = os.path.join(DIRECTORY, "submissions")
+os.makedirs(SUBMISSIONS_DIR, exist_ok=True)
+
+# Active Admin Sessions: token -> {"operatorId": ..., "email": ..., "role": ..., "expiresAt": float}
+ACTIVE_ADMIN_SESSIONS = {}
+
+def create_admin_session(operator_id, email, role="Admin"):
+    token = 'rvit_adm_' + secrets.token_hex(24)
+    expires_at = time.time() + 24 * 3600  # 24-hour expiration
+    ACTIVE_ADMIN_SESSIONS[token] = {
+        "operatorId": operator_id,
+        "email": email,
+        "role": role,
+        "expiresAt": expires_at
+    }
+    return token
+
+def verify_admin_session(token):
+    if not token:
+        return None
+    clean_token = token.replace('Bearer ', '').strip()
+    session = ACTIVE_ADMIN_SESSIONS.get(clean_token)
+    if not session:
+        return None
+    if session["expiresAt"] < time.time():
+        ACTIVE_ADMIN_SESSIONS.pop(clean_token, None)
+        return None
+    return session
+
+def revoke_admin_session(token):
+    if not token:
+        return False
+    clean_token = token.replace('Bearer ', '').strip()
+    return ACTIVE_ADMIN_SESSIONS.pop(clean_token, None) is not None
+
+def format_conceptual_brief(record):
+    """
+    Formats the structured project request into the canonical RVITian developer brief representation.
+    """
+    client = record.get("clientInformation") or record.get("client") or "Not specified"
+    project = record.get("projectTitle") or record.get("project") or "Custom Project"
+    reqs = record.get("requirements", [])
+    reqs_text = "\n".join([f"* {r}" for r in reqs]) if reqs else "* Standard scope scoping pending review"
+    ai_summary = record.get("aiSummary", "Generated from actual client conversation.")
+    attachments = record.get("attachments", [])
+    if attachments:
+        att_lines = []
+        for a in attachments:
+            if isinstance(a, dict):
+                att_lines.append(f"* {a.get('name', 'file')} ({a.get('size', '')})")
+            else:
+                att_lines.append(f"* {a}")
+        att_text = "\n".join(att_lines)
+    else:
+        att_text = "[None]"
+
+    return f"""CLIENT REQUEST
+
+{client}
+
+PROJECT:
+{project}
+
+REQUIREMENTS:
+
+{reqs_text}
+
+AI SUMMARY:
+{ai_summary}
+
+ATTACHMENTS:
+{att_text}"""
+
+class ProjectRequestRepository:
+    def __init__(self, storage_dir=SUBMISSIONS_DIR):
+        self.storage_dir = storage_dir
+        self.index_file = os.path.join(self.storage_dir, "index.json")
+        self._recent_hashes = {}  # hash -> { "requestId": ..., "timestamp": ... }
+        self._load_index()
+
+    def _load_index(self):
+        if os.path.exists(self.index_file):
+            try:
+                with open(self.index_file, "r", encoding="utf-8") as f:
+                    self.index = json.load(f)
+            except Exception:
+                self.index = []
+        else:
+            self.index = []
+
+    def _save_index(self):
+        with open(self.index_file, "w", encoding="utf-8") as f:
+            json.dump(self.index, f, indent=2)
+
+    def generate_unique_request_id(self):
+        """
+        Dynamically generates a collision-resistant Request ID in format RVIT-2026-XXXXX.
+        Guaranteed dynamic, never hardcoded.
+        """
+        year = datetime.now().year
+        existing_ids = {item.get("requestId") for item in self.index}
+        while True:
+            # Cryptographically random 5-digit number
+            rand_num = secrets.randbelow(90000) + 10000
+            req_id = f"RVIT-{year}-{rand_num}"
+            if req_id not in existing_ids and not os.path.exists(os.path.join(self.storage_dir, f"{req_id}.json")):
+                return req_id
+
+    def submit_request(self, payload, client_ip="", user_agent=""):
+        # 1. Server-side validation
+        client_raw = payload.get("client", "")
+        if not isinstance(client_raw, str):
+            client_raw = str(client_raw or "")
+        client = client_raw.strip()
+
+        goal_raw = payload.get("projectGoal", "")
+        if not isinstance(goal_raw, str):
+            goal_raw = str(goal_raw or "")
+        goal = goal_raw.strip()
+
+        if not client:
+            return None, "Missing required client contact details before submission."
+
+        if not goal or len(goal) < 8:
+            return None, "Missing required project goal (must contain at least 8 characters describing what you want to build)."
+
+        # Extract contact email if embedded
+        email_match = re.search(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', client)
+        extracted_email = email_match.group(0) if email_match else ""
+
+        # Generate or retain secure session token
+        session_token = payload.get("sessionToken", "")
+        if not session_token:
+            session_token = secrets.token_urlsafe(16)
+
+        # 2. Duplicate submission prevention (within 600 seconds)
+        sub_hash = hashlib.sha256(f"{client.lower()}:{goal.lower()}:{session_token}".encode("utf-8")).hexdigest()
+        now_ts = time.time()
+        if sub_hash in self._recent_hashes:
+            cached = self._recent_hashes[sub_hash]
+            if now_ts - cached["timestamp"] < 600:
+                existing_record = self.get_request_by_id(cached["requestId"])
+                if existing_record:
+                    existing_record["isDuplicate"] = True
+                    return existing_record, None
+
+        # 3. Create unique Request ID
+        req_id = self.generate_unique_request_id()
+
+        # 4. Sanitize and structure requirements
+        raw_reqs = payload.get("requirements", [])
+        if not isinstance(raw_reqs, list):
+            raw_reqs = [str(raw_reqs)]
+        sanitized_reqs = [html.escape(str(r).strip())[:500] for r in raw_reqs if str(r).strip()][:50]
+
+        # 5. Sanitize and preserve relevant conversation information with strict tracking
+        raw_convo = payload.get("conversation", [])
+        if not isinstance(raw_convo, list):
+            raw_convo = []
+        conversation_id = payload.get("conversationId", "") or f"convo-{req_id}"
+        sanitized_convo = []
+        for msg in raw_convo[-60:]:
+            if isinstance(msg, dict):
+                st = str(msg.get("senderType") or msg.get("sender", "CLIENT")).upper()
+                if st not in ("CLIENT", "AI", "RVITIAN"):
+                    st = "CLIENT"
+                s_name = str(msg.get("sender", ""))
+                if not s_name or s_name in ("CLIENT", "AI", "RVITIAN"):
+                    if st == "AI":
+                        s_name = "RVIT Project Communication Assistant"
+                    elif st == "RVITIAN":
+                        s_name = "RVITian Developer"
+                    else:
+                        s_name = "Client"
+                sanitized_convo.append({
+                    "requestId": req_id,
+                    "conversationId": conversation_id,
+                    "sender": html.escape(s_name)[:60],
+                    "senderType": st,
+                    "content": html.escape(str(msg.get("content", ""))[:4000]),
+                    "timestamp": html.escape(str(msg.get("timestamp", ""))[:30])
+                })
+
+        # 6. Sanitize attachments
+        raw_attachments = payload.get("attachments", [])
+        if not isinstance(raw_attachments, list):
+            raw_attachments = []
+        sanitized_attachments = []
+        for att in raw_attachments[:20]:
+            if isinstance(att, dict):
+                sanitized_attachments.append({
+                    "name": html.escape(str(att.get("name", "attachment"))[:120]),
+                    "size": html.escape(str(att.get("size", ""))[:30])
+                })
+
+        # 7. Generate AI Summary directly from actual client conversation & intake requirements
+        ai_summary = ai_engine.generate_ai_summary(sanitized_convo, {
+            "client": client,
+            "project": payload.get("project", "Custom Project"),
+            "projectType": payload.get("projectType", "Custom Web Application"),
+            "projectGoal": goal,
+            "requirements": sanitized_reqs,
+            "additionalRequirements": payload.get("additionalRequirements", "")
+        })
+
+        # 8. Build structured request record (Marked as SUBMITTED)
+        record = {
+            "requestId": req_id,
+            "status": "SUBMITTED",
+            "requestStatus": "SUBMITTED",
+            "submittedAt": datetime.now().isoformat(),
+            "submissionTime": datetime.now().isoformat(),
+            "submittedAtFormatted": datetime.now().strftime("%B %d, %Y at %I:%M %p"),
+            "client": html.escape(client)[:300],
+            "clientInformation": html.escape(client)[:300],
+            "email": extracted_email,
+            "project": html.escape(str(payload.get("project", "Custom Project")).strip())[:200],
+            "projectTitle": html.escape(str(payload.get("project", "Custom Project")).strip())[:200],
+            "projectType": html.escape(str(payload.get("projectType", "Custom Web Application")).strip())[:200],
+            "projectGoal": html.escape(goal)[:3000],
+            "requirements": sanitized_reqs,
+            "additionalRequirements": html.escape(str(payload.get("additionalRequirements", "")).strip())[:1500],
+            "attachments": sanitized_attachments,
+            "otherInformation": html.escape(str(payload.get("otherInformation", "")).strip())[:1000],
+            "aiSummary": ai_summary,
+            "conversationId": conversation_id,
+            "conversation": sanitized_convo,
+            "conversationTurns": len(sanitized_convo),
+            "sessionToken": session_token,
+            "clientMeta": {
+                "ip": client_ip,
+                "userAgent": user_agent[:200]
+            },
+            "availableActions": ["ACCEPT", "ASK_QUESTIONS", "DECLINE"],
+            "actionHistory": []
+        }
+        record["conceptualBrief"] = format_conceptual_brief(record)
+
+        # 9. Persist structured request file to disk
+        file_path = os.path.join(self.storage_dir, f"{req_id}.json")
+        with open(file_path, "w", encoding="utf-8") as f:
+            json.dump(record, f, indent=2)
+
+        # 10. Update master index for RVITian developer system consumption
+        summary_entry = {
+            "requestId": req_id,
+            "status": "SUBMITTED",
+            "requestStatus": "SUBMITTED",
+            "submittedAt": record["submittedAt"],
+            "submissionTime": record["submissionTime"],
+            "submittedAtFormatted": record["submittedAtFormatted"],
+            "client": record["client"],
+            "clientInformation": record["clientInformation"],
+            "email": record["email"],
+            "project": record["project"],
+            "projectTitle": record["projectTitle"],
+            "projectType": record["projectType"],
+            "projectGoal": record["projectGoal"],
+            "requirements": record["requirements"],
+            "additionalRequirements": record["additionalRequirements"],
+            "attachments": record["attachments"],
+            "aiSummary": record["aiSummary"],
+            "requirementsCount": len(sanitized_reqs),
+            "conversationTurns": len(sanitized_convo),
+            "conceptualBrief": record["conceptualBrief"],
+            "availableActions": ["ACCEPT", "ASK_QUESTIONS", "DECLINE"]
+        }
+        self.index.insert(0, summary_entry)
+        self._save_index()
+
+        # Cache duplicate prevention
+        self._recent_hashes[sub_hash] = {
+            "requestId": req_id,
+            "timestamp": now_ts
+        }
+
+        # Dispatch automated email alert to admin (komalsaipoda@gmail.com)
+        try:
+            proj_title = record.get('projectTitle') or record.get('project', 'Enterprise Project')
+            client_name = record.get('client', 'New Client')
+            subj = f"🚀 New RVIT Project Request: {req_id} - {proj_title} from {client_name}"
+            dispatch_admin_email(subj, {
+                "Request ID": req_id,
+                "Client / Contact": client_name,
+                "Contact Email": record.get('email') or "Captured in brief",
+                "Project Title": proj_title,
+                "Project Type": record.get('projectType', 'Custom Software'),
+                "Project Goal": record.get('projectGoal', 'N/A'),
+                "AI Intake Summary": record.get('aiSummary', 'N/A'),
+                "Submitted At": record.get('submittedAtFormatted', datetime.now().strftime("%B %d, %Y at %I:%M %p")),
+                "Admin Console": "https://saas-nn3c.onrender.com/admin/login.html"
+            }, heading=f"New Chatboard Project Brief Intake ({req_id})")
+        except Exception as alert_err:
+            print(f"[Project Request] Admin dispatch notice: {alert_err}", flush=True)
+
+        return record, None
+
+    def get_request_by_id(self, req_id):
+        # Sanitize req_id to prevent directory traversal
+        clean_id = re.sub(r'[^A-Za-z0-9\-]', '', req_id)
+        file_path = os.path.join(self.storage_dir, f"{clean_id}.json")
+        if os.path.exists(file_path):
+            try:
+                with open(file_path, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                return None
+        return None
+
+    def list_all_requests_for_developer(self):
+        return self.index
+
+    def execute_developer_action(self, req_id, action, notes="", questions=None, reason="", developer_id="rvit-pod-lead"):
+        """
+        Executes developer triage actions on a submitted request:
+        - ACCEPT: Pod lead accepts project into sprint pipeline.
+        - ASK_QUESTIONS: Developer seeks clarifications from client.
+        - DECLINE: Developer declines request with rationale.
+        """
+        rec = self.get_request_by_id(req_id)
+        if not rec:
+            return None, f"Request ID {req_id} not found."
+
+        clean_id = rec.get("requestId", req_id)
+        act = str(action or "").strip().upper()
+        now_iso = datetime.now().isoformat()
+        now_fmt = datetime.now().strftime("%B %d, %Y at %I:%M %p")
+
+        if "actionHistory" not in rec or not isinstance(rec["actionHistory"], list):
+            rec["actionHistory"] = []
+        if "conversation" not in rec or not isinstance(rec["conversation"], list):
+            rec["conversation"] = []
+
+        convo_id = rec.get("conversationId", f"convo-{clean_id}")
+
+        if act == "ACCEPT":
+            rec["status"] = "ACCEPTED"
+            rec["requestStatus"] = "ACCEPTED"
+            rec["actionHistory"].append({
+                "action": "ACCEPT",
+                "by": developer_id,
+                "timestamp": now_iso,
+                "timestampFormatted": now_fmt,
+                "notes": html.escape(str(notes or "Request accepted by developer team."))
+            })
+            # Add human developer message to client conversation with strict tracking
+            msg_content = f"**Update from RVITian Team:** Your project request has been **ACCEPTED**! Our technical lead is allocating a dedicated engineering pod for sprint delivery. {html.escape(str(notes))}".strip()
+            rec["conversation"].append({
+                "requestId": clean_id,
+                "conversationId": convo_id,
+                "sender": f"RVITian Developer ({developer_id})" if developer_id != "rvit-pod-lead" else "RVITian Developer",
+                "senderType": "RVITIAN",
+                "content": msg_content,
+                "timestamp": now_fmt
+            })
+
+        elif act == "ASK_QUESTIONS":
+            rec["status"] = "QUESTIONS_PENDING"
+            rec["requestStatus"] = "QUESTIONS_PENDING"
+            q_list = questions if isinstance(questions, list) else ([str(questions)] if questions else ([notes] if notes else ["Could you clarify your preferred delivery milestone?"]))
+            clean_questions = [html.escape(str(q).strip()) for q in q_list if str(q).strip()]
+            rec["developerQuestions"] = clean_questions
+            rec["actionHistory"].append({
+                "action": "ASK_QUESTIONS",
+                "by": developer_id,
+                "timestamp": now_iso,
+                "timestampFormatted": now_fmt,
+                "questions": clean_questions,
+                "notes": html.escape(str(notes or ""))
+            })
+            # Add questions directly into conversation with strict tracking
+            q_formatted = "\n".join([f"• {q}" for q in clean_questions])
+            msg_content = f"**Questions from RVITian Developer Pod:**\n\n{q_formatted}"
+            if notes:
+                msg_content += f"\n\n*Note*: {html.escape(str(notes))}"
+            rec["conversation"].append({
+                "requestId": clean_id,
+                "conversationId": convo_id,
+                "sender": f"RVITian Developer ({developer_id})" if developer_id != "rvit-pod-lead" else "RVITian Developer",
+                "senderType": "RVITIAN",
+                "content": msg_content,
+                "timestamp": now_fmt
+            })
+
+        elif act == "DECLINE":
+            rec["status"] = "DECLINED"
+            rec["requestStatus"] = "DECLINED"
+            decline_reason = html.escape(str(reason or notes or "Capacity or technology stack mismatch."))
+            rec["declineReason"] = decline_reason
+            rec["actionHistory"].append({
+                "action": "DECLINE",
+                "by": developer_id,
+                "timestamp": now_iso,
+                "timestampFormatted": now_fmt,
+                "reason": decline_reason
+            })
+            rec["conversation"].append({
+                "requestId": clean_id,
+                "conversationId": convo_id,
+                "sender": "RVITian Developer",
+                "senderType": "RVITIAN",
+                "content": f"**Update from RVITian Team:** We are unable to accept this project request at this time. Reason: {decline_reason}",
+                "timestamp": now_fmt
+            })
+
+        else:
+            return None, f"Invalid action '{action}'. Supported actions: ACCEPT, ASK_QUESTIONS, DECLINE."
+
+        rec["updatedAt"] = now_iso
+        rec["conceptualBrief"] = format_conceptual_brief(rec)
+        rec["conversationTurns"] = len(rec["conversation"])
+
+        # Persist updated request file
+        clean_id = rec["requestId"]
+        file_path = os.path.join(self.storage_dir, f"{clean_id}.json")
+        with open(file_path, "w", encoding="utf-8") as f:
+            json.dump(rec, f, indent=2)
+
+        # Update index
+        for item in self.index:
+            if item.get("requestId") == clean_id:
+                item["status"] = rec["status"]
+                item["requestStatus"] = rec["requestStatus"]
+                item["updatedAt"] = rec["updatedAt"]
+                item["conversationTurns"] = rec["conversationTurns"]
+                break
+        self._save_index()
+
+        return rec, None
+
+    def add_message(self, req_id, content, sender_name, sender_type="CLIENT", session_token=None, is_developer=False):
+        """
+        Adds a message to the authenticated client-developer conversation thread.
+        Every message strictly retains: requestId, conversationId, sender, senderType, timestamp.
+        """
+        rec = self.get_request_by_id(req_id)
+        if not rec:
+            return None, f"Request ID {req_id} not found."
+
+        # Authorization: clients require valid sessionToken
+        if sender_type == "CLIENT":
+            if not session_token or session_token != rec.get("sessionToken"):
+                return None, "Forbidden: Invalid or missing session token."
+
+        # Authorization: developer messages require developer authentication
+        if sender_type == "RVITIAN":
+            if not is_developer:
+                return None, "Unauthorized: RVITian Developer credentials required."
+
+        clean_text = html.escape(str(content or "").strip())[:4000]
+        if not clean_text:
+            return None, "Message content cannot be empty."
+
+        now_fmt = datetime.now().strftime("%I:%M %p")
+        now_iso = datetime.now().isoformat()
+        convo_id = rec.get("conversationId", f"convo-{req_id}")
+
+        msg_obj = {
+            "requestId": req_id,
+            "conversationId": convo_id,
+            "sender": html.escape(str(sender_name)[:60]),
+            "senderType": sender_type,
+            "content": clean_text,
+            "timestamp": now_fmt,
+            "createdAt": now_iso
+        }
+
+        if "conversation" not in rec or not isinstance(rec["conversation"], list):
+            rec["conversation"] = []
+
+        rec["conversation"].append(msg_obj)
+        rec["conversationTurns"] = len(rec["conversation"])
+        rec["updatedAt"] = now_iso
+
+        clean_id = rec["requestId"]
+        file_path = os.path.join(self.storage_dir, f"{clean_id}.json")
+        with open(file_path, "w", encoding="utf-8") as f:
+            json.dump(rec, f, indent=2)
+
+        for item in self.index:
+            if item.get("requestId") == clean_id:
+                item["conversationTurns"] = rec["conversationTurns"]
+                item["updatedAt"] = rec["updatedAt"]
+                break
+        self._save_index()
+
+        return msg_obj, None
+
+    def get_messages(self, req_id, session_token=None, is_developer=False):
+        """
+        Retrieves all messages for a request conversation thread with authorization check.
+        """
+        rec = self.get_request_by_id(req_id)
+        if not rec:
+            return None, f"Request ID {req_id} not found."
+
+        if not is_developer and (not session_token or session_token != rec.get("sessionToken")):
+            return None, "Forbidden: Invalid authorization credentials."
+
+        return rec.get("conversation", []), None
+
+    def update_request_status(self, req_id, new_status, notes=""):
+        rec = self.get_request_by_id(req_id)
+        if not rec:
+            return None
+        rec["status"] = html.escape(new_status)
+        rec["requestStatus"] = rec["status"]
+        rec["updatedAt"] = datetime.now().isoformat()
+        if notes:
+            rec["developerNotes"] = html.escape(notes)
+        clean_id = rec["requestId"]
+        file_path = os.path.join(self.storage_dir, f"{clean_id}.json")
+        with open(file_path, "w", encoding="utf-8") as f:
+            json.dump(rec, f, indent=2)
+
+        for item in self.index:
+            if item.get("requestId") == clean_id:
+                item["status"] = rec["status"]
+                item["requestStatus"] = rec["requestStatus"]
+                item["updatedAt"] = rec["updatedAt"]
+                break
+        self._save_index()
+        return rec
+
+request_repository = ProjectRequestRepository()
+
+# =============================================================================
+# DEFENSIVE RATE LIMITER (THREAD-SAFE IN-MEMORY)
+# =============================================================================
+class InMemoryRateLimiter:
+    """Thread-safe sliding window rate limiter per client IP."""
+    def __init__(self, max_requests=30, window_seconds=60):
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self.requests = {}
+        self.lock = threading.Lock()
+
+    def is_allowed(self, client_ip):
+        if not client_ip:
+            client_ip = "unknown"
+        now = time.time()
+        with self.lock:
+            history = self.requests.get(client_ip, [])
+            history = [t for t in history if now - t < self.window_seconds]
+            if len(history) >= self.max_requests:
+                self.requests[client_ip] = history
+                return False
+            history.append(now)
+            self.requests[client_ip] = history
+            return True
+
+chat_rate_limiter = InMemoryRateLimiter(max_requests=25, window_seconds=60)
+contact_rate_limiter = InMemoryRateLimiter(max_requests=10, window_seconds=60)
+submit_rate_limiter = InMemoryRateLimiter(max_requests=10, window_seconds=60)
+
+# =============================================================================
+# HTTP REQUEST HANDLER
+# =============================================================================
+class RvitWebsiteHandler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=DIRECTORY, **kwargs)
+
+    def end_headers(self):
+        """Inject robust enterprise defensive security headers on all responses."""
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('X-Frame-Options', 'SAMEORIGIN')
+        self.send_header('Referrer-Policy', 'strict-origin-when-cross-origin')
+        super().end_headers()
+
+    def _is_path_forbidden(self, raw_path):
+        """
+        Defensive security gate: blocks access to sensitive files, hidden directories,
+        source code, environment files, and internal submissions.
+        """
+        clean_path = urllib.parse.unquote(raw_path).replace('\\', '/').lower()
+        parts = [p for p in clean_path.split('/') if p]
+
+        # Block directory traversal attempts
+        if '..' in parts:
+            return True
+
+        # Block any hidden files/folders (starting with dot, e.g. .env, .git)
+        if any(p.startswith('.') for p in parts):
+            return True
+
+        # Block server source code and config files
+        if any(p.endswith(('.py', '.pyc', '.env', '.yaml', '.yml', '.sql', '.sh', '.bat', '.ps1', '.log')) for p in parts):
+            return True
+
+        # Block backend root scripts and internal manifest files from public static serving
+        blocked_root_files = {
+            'server.js', 'admin-server.js', 'server.py', 'package.json',
+            'package-lock.json', 'requirements.txt', 'render.yaml', 'serve.json',
+            'agents.md', 'check_assets.py', 'readme.md'
+        }
+        if any(p in blocked_root_files for p in parts):
+            return True
+
+        # Block private directories from static serving
+        forbidden_dirs = ('submissions', 'scratch', 'tests', '.agents', '.vscode', '.git')
+        if parts and parts[0] in forbidden_dirs:
+            return True
+
+        return False
+
+    def _send_cors_headers(self):
+        """Sends sanitized CORS headers based on allowed origins."""
+        origin = self.headers.get('Origin', '')
+        allowed_origins = os.environ.get('ALLOWED_ORIGINS', '').split(',')
+        allowed_origins = [o.strip().rstrip('/').lower() for o in allowed_origins if o.strip()]
+
+        trusted = {
+            'http://localhost:8000', 'http://127.0.0.1:8000',
+            'http://localhost:3000', 'http://127.0.0.1:3000',
+            'https://rvitians-saas.onrender.com'
+        }
+        for o in allowed_origins:
+            trusted.add(o)
+
+        origin_clean = origin.strip().rstrip('/').lower()
+        if origin_clean in trusted or (origin_clean.startswith('https://') and origin_clean.endswith('.onrender.com')):
+            self.send_header('Access-Control-Allow-Origin', origin)
+            self.send_header('Vary', 'Origin')
+        elif not origin:
+            # Same-origin request (no Origin header sent by browser)
+            self.send_header('Access-Control-Allow-Origin', '*')
+        else:
+            self.send_header('Access-Control-Allow-Origin', 'null')
+
+    def _check_developer_auth(self):
+        """Validates that developer requests have authorized RVITian system credentials using timing-safe comparison."""
+        token = self.headers.get('X-RVIT-Auth', '').strip()
+        auth_header = self.headers.get('Authorization', '').strip()
+        if auth_header.startswith('Bearer '):
+            token = auth_header.split('Bearer ', 1)[1].strip()
+        if not token or not DEVELOPER_AUTH_TOKEN:
+            return False
+        return secrets.compare_digest(token, DEVELOPER_AUTH_TOKEN)
+
+    def _send_text(self, status_code, text, content_type='text/plain; charset=utf-8'):
+        resp_bytes = text.encode('utf-8')
+        self.send_response(status_code)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(resp_bytes)))
+        self._send_cors_headers()
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-RVIT-Auth, X-Admin-Token')
+        self.end_headers()
+        self.wfile.write(resp_bytes)
+
+    def do_HEAD(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if self._is_path_forbidden(parsed.path):
+            self._send_json(403, {'error': 'Forbidden: Access to this resource is restricted.'})
+            return
+        super().do_HEAD()
+
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+
+        # Defensive file disclosure protection
+        if self._is_path_forbidden(path):
+            self._send_json(403, {'error': 'Forbidden: Access to this resource is restricted.'})
+            return
+
+        # 0. Canonical Chatboard Interface Routes
+        if path in ('/chat', '/chat/', '/chat/index', '/chat/index.html'):
+            chat_file = os.path.join(DIRECTORY, 'chat', 'index.html')
+            if os.path.isfile(chat_file):
+                try:
+                    with open(chat_file, 'rb') as f:
+                        content = f.read()
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'text/html; charset=utf-8')
+                    self.send_header('Content-Length', str(len(content)))
+                    self.end_headers()
+                    self.wfile.write(content)
+                    return
+                except Exception:
+                    pass
+
+        if path in ('/start-project', '/start-project/'):
+            self.send_response(302)
+            self.send_header('Location', '/chat/')
+            self.end_headers()
+            return
+
+        # 1. Developer System API Contract Documentation
+        if path in ('/api/rvit/developer/contract', '/api/rvit/developer/docs'):
+            contract = {
+                "system": "RVITian Developer Project Intake & Triage API",
+                "version": "2026.1",
+                "authentication": {
+                    "type": "API Key",
+                    "supportedHeaders": ["X-RVIT-Auth", "Authorization: Bearer <key>"],
+                    "description": "Authorized RVITian engineering pod credentials required."
+                },
+                "endpoints": [
+                    {
+                        "method": "GET",
+                        "path": "/api/rvit/developer/requests",
+                        "summary": "List all submitted client project requests with metadata and conceptual briefs",
+                        "authRequired": True
+                    },
+                    {
+                        "method": "GET",
+                        "path": "/api/rvit/developer/requests/{requestId}",
+                        "summary": "Retrieve complete structured request payload, conversation history, and entity extractions",
+                        "authRequired": True
+                    },
+                    {
+                        "method": "GET",
+                        "path": "/api/rvit/developer/requests/{requestId}/brief",
+                        "summary": "Retrieve plaintext canonical developer brief formatted for instant pod consumption",
+                        "authRequired": True
+                    },
+                    {
+                        "method": "POST",
+                        "path": "/api/rvit/developer/requests/{requestId}/action",
+                        "summary": "Execute developer triage action: ACCEPT, ASK_QUESTIONS, or DECLINE",
+                        "authRequired": True,
+                        "supportedActions": {
+                            "ACCEPT": {"payload": {"action": "ACCEPT", "notes": "string"}},
+                            "ASK_QUESTIONS": {"payload": {"action": "ASK_QUESTIONS", "questions": ["string"], "notes": "string"}},
+                            "DECLINE": {"payload": {"action": "DECLINE", "reason": "string"}}
+                        }
+                    },
+                    {
+                        "method": "POST",
+                        "path": "/api/rvit/developer/requests/{requestId}/status",
+                        "summary": "Directly update status and developer notes (backward compatible)",
+                        "authRequired": True
+                    }
+                ]
+            }
+            self._send_json(200, contract)
+            return
+
+        # 2. Developer System Endpoint: List All Submitted Requests
+        if path == '/api/rvit/developer/requests':
+            if not self._check_developer_auth():
+                self._send_json(401, {'error': 'Unauthorized: RVITian Developer authorization credentials required.'})
+                return
+            requests_list = request_repository.list_all_requests_for_developer()
+            self._send_json(200, {
+                'success': True,
+                'totalRequests': len(requests_list),
+                'requests': requests_list,
+                'developerGuide': {
+                    'availableActions': ["ACCEPT", "ASK_QUESTIONS", "DECLINE"],
+                    'actionEndpointTemplate': "/api/rvit/developer/requests/{requestId}/action",
+                    'briefEndpointTemplate': "/api/rvit/developer/requests/{requestId}/brief"
+                }
+            })
+            return
+
+        # 3. Developer System Endpoint: Plaintext Conceptual Brief
+        if path.startswith('/api/rvit/developer/requests/') and path.endswith('/brief'):
+            if not self._check_developer_auth():
+                self._send_json(401, {'error': 'Unauthorized: RVITian Developer credentials required.'})
+                return
+            req_id = path.replace('/api/rvit/developer/requests/', '').replace('/brief', '').strip('/')
+            record = request_repository.get_request_by_id(req_id)
+            if not record:
+                self._send_json(404, {'error': f'Request ID {req_id} not found.'})
+                return
+            brief_text = record.get('conceptualBrief') or format_conceptual_brief(record)
+            self._send_text(200, brief_text, content_type='text/plain; charset=utf-8')
+            return
+
+        # 4. Developer System Endpoint: Single Request Messages Thread
+        if path.startswith('/api/rvit/developer/requests/') and path.endswith('/messages'):
+            if not self._check_developer_auth():
+                self._send_json(401, {'error': 'Unauthorized: RVITian Developer authorization credentials required.'})
+                return
+            parts = path.split('/')
+            req_id = parts[5] if len(parts) > 5 else ''
+            messages, err = request_repository.get_messages(req_id, is_developer=True)
+            if err:
+                self._send_json(404, {'error': err})
+                return
+            self._send_json(200, {
+                'success': True,
+                'requestId': req_id,
+                'messages': messages
+            })
+            return
+
+        # 5. Developer System Endpoint: Single Request Full Data & Conversation
+        if path.startswith('/api/rvit/developer/requests/'):
+            if not self._check_developer_auth():
+                self._send_json(401, {'error': 'Unauthorized: RVITian Developer authorization credentials required.'})
+                return
+            req_id = path.replace('/api/rvit/developer/requests/', '').strip('/')
+            record = request_repository.get_request_by_id(req_id)
+            if not record:
+                self._send_json(404, {'error': f'Request ID {req_id} not found.'})
+                return
+            self._send_json(200, {
+                'success': True,
+                'record': record,
+                'conceptualBrief': record.get('conceptualBrief') or format_conceptual_brief(record),
+                'availableActions': ["ACCEPT", "ASK_QUESTIONS", "DECLINE"]
+            })
+            return
+
+        # 6. Client Messages Thread Retrieval (Protected with sessionToken)
+        if path == '/api/rvit/request/messages':
+            params = urllib.parse.parse_qs(parsed.query)
+            req_id = params.get('id', [''])[0]
+            token = params.get('token', [''])[0]
+
+            if not req_id or not token:
+                self._send_json(400, {'error': 'Missing id or token parameter.'})
+                return
+
+            messages, err = request_repository.get_messages(req_id, session_token=token, is_developer=False)
+            if err:
+                self._send_json(403, {'error': err})
+                return
+
+            self._send_json(200, {
+                'success': True,
+                'requestId': req_id,
+                'messages': messages
+            })
+            return
+
+        # 7. Client Status Verification (Protected with sessionToken to prevent cross-client enumeration)
+        if path == '/api/rvit/request/status':
+            params = urllib.parse.parse_qs(parsed.query)
+            req_id = params.get('id', [''])[0]
+            token = params.get('token', [''])[0]
+
+            if not req_id or not token:
+                self._send_json(400, {'error': 'Missing id or token parameter.'})
+                return
+
+            record = request_repository.get_request_by_id(req_id)
+            if not record:
+                self._send_json(404, {'error': 'Request not found.'})
+                return
+
+            # Cross-client protection: sessionToken must match
+            if record.get('sessionToken') != token:
+                self._send_json(403, {'error': 'Forbidden: Session token does not match request.'})
+                return
+
+            latest_rvitian_msg = ""
+            for msg in reversed(record.get('conversation', [])):
+                if msg.get('sender') == 'RVITIAN':
+                    latest_rvitian_msg = msg.get('content', '')
+                    break
+
+            self._send_json(200, {
+                'success': True,
+                'requestId': record['requestId'],
+                'status': record['status'],
+                'requestStatus': record.get('requestStatus', record['status']),
+                'submittedAt': record['submittedAtFormatted'],
+                'project': record['project'],
+                'developerQuestions': record.get('developerQuestions', []),
+                'latestDeveloperMessage': latest_rvitian_msg,
+                'conversation': record.get('conversation', [])
+            })
+            return
+
+        # 7b. Service Requests Stats & Metrics (For Admin Console & Status Monitors)
+        if path in ('/api/rvit/requests/stats', '/api/rvit/stats'):
+            leads_dir = os.path.join(DIRECTORY, "submissions", "leads")
+            leads_count = len([f for f in os.listdir(leads_dir) if f.endswith('.json')]) if os.path.isdir(leads_dir) else 0
+            chat_count = len(getattr(request_repository, 'index', []))
+            self._send_json(200, {
+                'success': True,
+                'totalRequests': leads_count + chat_count,
+                'serviceRequestsCount': leads_count,
+                'projectRequestsCount': chat_count,
+                'adminEmail': ADMIN_NOTIFICATION_EMAIL,
+                'timestamp': datetime.now().isoformat()
+            })
+            return
+
+        # 7c. Admin Session Verification Endpoint
+        if path == '/api/rvit/admin/verify':
+            token = self.headers.get('X-Admin-Token', '').strip()
+            auth_header = self.headers.get('Authorization', '').strip()
+            if auth_header.startswith('Bearer '):
+                token = auth_header.split('Bearer ', 1)[1].strip()
+            session = verify_admin_session(token)
+            if not session:
+                self._send_json(401, {'authenticated': False, 'error': 'Invalid or expired session token.'})
+                return
+            self._send_json(200, {
+                'authenticated': True,
+                'user': {
+                    'userId': session['operatorId'],
+                    'email': session['email'],
+                    'role': session.get('role', 'Admin')
+                }
+            })
+            return
+
+        # 8. Security Protection: Restrict direct static GET requests to submissions directory
+        if path.startswith('/submissions'):
+            self._send_json(403, {'error': 'Forbidden: Direct static access to submission files is restricted.'})
+            return
+
+        # Clean URL rewrites for static pages
+        clean_rewrites = {
+            '/chat': '/chat/index.html',
+            '/chat/': '/chat/index.html',
+            '/chat/index': '/chat/index.html',
+            '/start-project': '/chat/index.html',
+            '/start-project/': '/chat/index.html',
+            '/admin-console': '/admin-console/index.html',
+            '/admin-console/': '/admin-console/index.html',
+            '/admin': '/admin/index.html',
+            '/admin/': '/admin/index.html',
+            '/admin/login': '/admin/login.html',
+            '/about': '/about.html',
+            '/about/': '/about.html',
+            '/about-us': '/about.html',
+            '/about-us/': '/about.html',
+        }
+        if path in clean_rewrites:
+            self.path = clean_rewrites[path]
+            return super().do_GET()
+
+        # Fallback to standard static file serving
+        super().do_GET()
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+
+        # 1. Main RVIT AI Chatboard Endpoint
+        if path == '/api/rvit/chat':
+            client_ip = self.client_address[0] if self.client_address else "unknown"
+            if not chat_rate_limiter.is_allowed(client_ip):
+                self._send_json(429, {'error': 'Too many chat requests. Please wait a moment and try again.'})
+                return
+
+            content_length = int(self.headers.get('Content-Length', 0))
+            if content_length > 100000:
+                self._send_json(413, {'error': 'Payload exceeds limit.'})
+                return
+            post_data = self.rfile.read(content_length)
+
+            try:
+                data = json.loads(post_data.decode('utf-8'))
+                message = data.get('message', '')
+                history = data.get('history', [])
+                context = data.get('context', {})
+
+                result = ai_engine.process_chat(message, history, context)
+                self._send_json(200, result)
+            except Exception as e:
+                self._send_json(500, {'error': str(e)})
+            return
+
+        # 2. Real Project Request Submission Endpoint (CONFIRM & SEND TO RVITIANS)
+        if path == '/api/rvit/submit':
+            client_ip = self.client_address[0] if self.client_address else "unknown"
+            if not submit_rate_limiter.is_allowed(client_ip):
+                self._send_json(429, {'error': 'Submission rate limit reached. Please wait before submitting another request.'})
+                return
+
+            content_length = int(self.headers.get('Content-Length', 0))
+            if content_length > 500000:
+                self._send_json(413, {'error': 'Payload exceeds maximum allowed size of 500KB.'})
+                return
+            post_data = self.rfile.read(content_length)
+
+            try:
+                data = json.loads(post_data.decode('utf-8'))
+            except Exception as e:
+                self._send_json(400, {'error': f'Invalid JSON payload: {str(e)}'})
+                return
+
+            user_agent = self.headers.get('User-Agent', '')
+
+            record, err = request_repository.submit_request(data, client_ip=client_ip, user_agent=user_agent)
+            if err:
+                self._send_json(400, {'error': err})
+                return
+
+            req_id = record['requestId']
+            is_dup = record.get('isDuplicate', False)
+
+            # Return the exact display format requested
+            self._send_json(200, {
+                'success': True,
+                'requestId': req_id,
+                'status': record['status'],
+                'requestStatus': record['requestStatus'],
+                'submittedAt': record['submittedAtFormatted'],
+                'submissionTime': record['submissionTime'],
+                'sessionToken': record['sessionToken'],
+                'isDuplicate': is_dup,
+                'message': 'Your request has been sent to the RVITian developer team.',
+                'display': {
+                    'title': 'REQUEST SENT ✓',
+                    'lead': 'Your request has been sent to\nthe RVITian developer team.',
+                    'requestIdLabel': 'Request ID:',
+                    'requestId': req_id,
+                    'note': "We'll notify you when a developer responds."
+                },
+                'record': record
+            })
+            return
+
+        # 3. Client Message Endpoint: Post Reply to Human RVITian Developer Team
+        if path == '/api/rvit/request/message':
+            content_length = int(self.headers.get('Content-Length', 0))
+            if content_length > 100000:
+                self._send_json(413, {'error': 'Payload exceeds limit.'})
+                return
+            post_data = self.rfile.read(content_length)
+
+            try:
+                data = json.loads(post_data.decode('utf-8'))
+                req_id = data.get('requestId', '')
+                token = data.get('sessionToken', '')
+                content = data.get('content', '')
+                sender = data.get('sender', 'Client')
+
+                if not req_id or not token:
+                    self._send_json(400, {'error': 'Missing requestId or sessionToken.'})
+                    return
+
+                msg_obj, err = request_repository.add_message(
+                    req_id, content, sender_name=sender, sender_type="CLIENT", session_token=token
+                )
+                if err:
+                    code = 403 if "Forbidden" in err else 400
+                    self._send_json(code, {'error': err})
+                    return
+
+                self._send_json(200, {
+                    'success': True,
+                    'message': msg_obj
+                })
+            except Exception as e:
+                self._send_json(400, {'error': str(e)})
+            return
+
+        # 4. Developer Message Endpoint: Human RVITian Sends Message to Client
+        if path.startswith('/api/rvit/developer/requests/') and path.endswith('/message'):
+            if not self._check_developer_auth():
+                self._send_json(401, {'error': 'Unauthorized: RVITian Developer credentials required.'})
+                return
+            parts = path.split('/')
+            req_id = parts[5] if len(parts) > 5 else ''
+
+            content_length = int(self.headers.get('Content-Length', 0))
+            post_data = self.rfile.read(content_length)
+            try:
+                data = json.loads(post_data.decode('utf-8'))
+                content = data.get('content', '')
+                dev_name = data.get('developerName', 'RVITian Developer')
+
+                msg_obj, err = request_repository.add_message(
+                    req_id, content, sender_name=dev_name, sender_type="RVITIAN", is_developer=True
+                )
+                if err:
+                    self._send_json(400, {'error': err})
+                    return
+
+                self._send_json(200, {
+                    'success': True,
+                    'message': msg_obj
+                })
+            except Exception as e:
+                self._send_json(400, {'error': str(e)})
+            return
+
+        # 5. Developer System: Action Triage Endpoint (ACCEPT, ASK_QUESTIONS, DECLINE)
+        if path.startswith('/api/rvit/developer/requests/') and path.endswith('/action'):
+            if not self._check_developer_auth():
+                self._send_json(401, {'error': 'Unauthorized: RVITian Developer credentials required.'})
+                return
+            parts = path.split('/')
+            req_id = parts[5] if len(parts) > 5 else ''
+
+            content_length = int(self.headers.get('Content-Length', 0))
+            post_data = self.rfile.read(content_length)
+            try:
+                data = json.loads(post_data.decode('utf-8'))
+                action = data.get('action', '')
+                notes = data.get('notes', '')
+                questions = data.get('questions', None)
+                reason = data.get('reason', '')
+                developer_id = data.get('developerId', 'rvit-pod-lead')
+
+                updated, err = request_repository.execute_developer_action(
+                    req_id, action, notes=notes, questions=questions, reason=reason, developer_id=developer_id
+                )
+                if err:
+                    self._send_json(400, {'error': err})
+                    return
+
+                self._send_json(200, {
+                    'success': True,
+                    'action': action.upper(),
+                    'requestId': req_id,
+                    'status': updated['status'],
+                    'requestStatus': updated['requestStatus'],
+                    'message': f"Developer action '{action.upper()}' executed successfully for request {req_id}.",
+                    'record': updated
+                })
+            except Exception as e:
+                self._send_json(400, {'error': str(e)})
+            return
+
+        # 4. Developer System: Update Request Status Endpoint (Backward Compatibility)
+        if path.startswith('/api/rvit/developer/requests/') and path.endswith('/status'):
+            if not self._check_developer_auth():
+                self._send_json(401, {'error': 'Unauthorized: RVITian Developer credentials required.'})
+                return
+            parts = path.split('/')
+            req_id = parts[5] if len(parts) > 5 else ''
+            
+            content_length = int(self.headers.get('Content-Length', 0))
+            post_data = self.rfile.read(content_length)
+            try:
+                data = json.loads(post_data.decode('utf-8'))
+                new_status = data.get('status', 'UNDER_REVIEW')
+                notes = data.get('notes', '')
+                updated = request_repository.update_request_status(req_id, new_status, notes)
+                if not updated:
+                    self._send_json(404, {'error': f'Request {req_id} not found.'})
+                    return
+                self._send_json(200, {'success': True, 'record': updated})
+            except Exception as e:
+                self._send_json(400, {'error': str(e)})
+            return
+
+        # 5. Service Automation Endpoint: Request for Services Form (/index.html#contact-us)
+        if path == '/api/rvit/contact':
+            client_ip = self.client_address[0] if self.client_address else "unknown"
+            if not contact_rate_limiter.is_allowed(client_ip):
+                self._send_json(429, {'error': 'Rate limit exceeded for service requests. Please wait a minute before submitting again.'})
+                return
+
+            content_length = int(self.headers.get('Content-Length', 0))
+            if content_length > 200000:
+                self._send_json(413, {'error': 'Payload exceeds limit.'})
+                return
+            post_data = self.rfile.read(content_length)
+
+            try:
+                data = json.loads(post_data.decode('utf-8'))
+            except Exception:
+                try:
+                    data = dict(urllib.parse.parse_qsl(post_data.decode('utf-8')))
+                except Exception as e:
+                    self._send_json(400, {'error': f'Invalid payload: {str(e)}'})
+                    return
+
+            raw_ref = data.get('referenceId') or ''
+            clean_ref = re.sub(r'[^A-Za-z0-9\-]', '', str(raw_ref)).strip()
+            if clean_ref and len(clean_ref) <= 64:
+                lead_id = clean_ref
+            else:
+                lead_id = f"RVIT-SR-{datetime.now().year}-{secrets.randbelow(90000)+10000}"
+
+            first_name = html.escape(str(data.get('firstName') or data.get('firstname', '')).strip())[:80]
+            last_name = html.escape(str(data.get('lastName') or data.get('lastname', '')).strip())[:80]
+            email = html.escape(str(data.get('email', '')).strip())[:120]
+            company = html.escape(str(data.get('company', '')).strip())[:120]
+            job_title = html.escape(str(data.get('jobTitle') or data.get('title', '')).strip())[:100]
+            phone = html.escape(str(data.get('phone', '')).strip())[:40]
+            message = html.escape(str(data.get('message') or data.get('Message', '')).strip())[:4000]
+            now_iso = datetime.now().isoformat()
+
+            lead_record = {
+                "leadId": lead_id,
+                "referenceId": lead_id,
+                "firstName": first_name,
+                "lastName": last_name,
+                "email": email,
+                "company": company,
+                "jobTitle": job_title,
+                "phone": phone,
+                "message": message,
+                "source": "RVIT Enterprise Website (/index.html#contact-us)",
+                "submittedAt": now_iso,
+                "adminRecipient": ADMIN_NOTIFICATION_EMAIL
+            }
+
+            # Save lead to disk under submissions/leads/ with path traversal verification
+            leads_dir = os.path.join(DIRECTORY, "submissions", "leads")
+            os.makedirs(leads_dir, exist_ok=True)
+            target_file = os.path.abspath(os.path.join(leads_dir, f"{lead_id}.json"))
+            if not target_file.startswith(os.path.abspath(leads_dir)):
+                self._send_json(400, {'error': 'Invalid request identifier path.'})
+                return
+
+            with open(target_file, "w", encoding="utf-8") as f:
+                json.dump(lead_record, f, indent=2)
+
+            # Trigger automated email dispatch to komalsaipoda@gmail.com
+            subject = f"⚡ New RVIT Service Request [{lead_id}]: {first_name} {last_name} ({company})"
+            dispatch_admin_email(subject, {
+                "Receipt Reference": lead_id,
+                "Contact Name": f"{first_name} {last_name}".strip() or "Valued Client",
+                "Work Email": email,
+                "Company / Organization": company or "Independent",
+                "Job Role": job_title or "Client Representative",
+                "Phone": phone or "N/A",
+                "Inquiry Scope / Message": message or "(No message provided)",
+                "Source": "RVIT Website (/index.html#contact-us)",
+                "Direct Recipient": ADMIN_NOTIFICATION_EMAIL,
+                "Submitted At": datetime.now().strftime("%B %d, %Y at %I:%M %p")
+            }, heading="New Service Inquiry Submitted")
+
+            self._send_json(200, {
+                "success": True,
+                "leadId": lead_id,
+                "referenceId": lead_id,
+                "message": f"Service request logged and dispatched to {ADMIN_NOTIFICATION_EMAIL}"
+            })
+            return
+
+        # 6. Legacy mock compatibility
+        if path.startswith('/chat/session/create'):
+            self._send_json(200, {
+                "session_id": f"rvit-session-{int(datetime.now().timestamp())}",
+                "next_turn_id": 1
+            })
+        # 7. Admin Secure Authentication Login
+        if path == '/api/rvit/admin/login':
+            content_length = int(self.headers.get('Content-Length', 0))
+            if content_length > 10000:
+                self._send_json(413, {'error': 'Payload exceeds limit.'})
+                return
+            post_data = self.rfile.read(content_length)
+            try:
+                data = json.loads(post_data.decode('utf-8'))
+            except Exception:
+                self._send_json(400, {'error': 'Invalid JSON format'})
+                return
+
+            uid = str(data.get('userId') or data.get('uid') or data.get('email') or '').strip()
+            pwd = str(data.get('password') or data.get('pwd') or '').strip()
+            admin_pwd = os.environ.get('ADMIN_PASSWORD', '')
+            admin_pwd_super = os.environ.get('ADMIN_PASSWORD_SUPER', admin_pwd)
+            admin_pwd_system = os.environ.get('ADMIN_PASSWORD_SYSTEM', admin_pwd)
+
+            valid_users = [
+                {'userId': '77777', 'email': 'admin@rvit.edu.in', 'role': 'SuperAdmin', 'pwd': admin_pwd_super},
+                {'userId': 'admin', 'email': ADMIN_NOTIFICATION_EMAIL, 'role': 'SystemAdmin', 'pwd': admin_pwd_system},
+                {'userId': ADMIN_NOTIFICATION_EMAIL, 'email': ADMIN_NOTIFICATION_EMAIL, 'role': 'SuperAdmin', 'pwd': admin_pwd_super}
+            ]
+
+            user_match = next((u for u in valid_users if u['userId'] == uid or u['email'] == uid), None)
+            if user_match and user_match['pwd'] and pwd and hmac.compare_digest(pwd, user_match['pwd']):
+                token = create_admin_session(user_match['userId'], user_match['email'], user_match.get('role', 'Admin'))
+                safe_user = {k: v for k, v in user_match.items() if k != 'pwd'}
+                self._send_json(200, {
+                    'success': True,
+                    'token': token,
+                    'user': safe_user
+                })
+                return
+
+            self._send_json(401, {'error': 'Invalid User ID or Password. Access denied.'})
+            return
+
+        # 7d. Admin Session Verification (POST alternative)
+        if path == '/api/rvit/admin/verify':
+            token = self.headers.get('X-Admin-Token', '').strip()
+            auth_header = self.headers.get('Authorization', '').strip()
+            if auth_header.startswith('Bearer '):
+                token = auth_header.split('Bearer ', 1)[1].strip()
+            session = verify_admin_session(token)
+            if not session:
+                self._send_json(401, {'authenticated': False, 'error': 'Invalid or expired session token.'})
+                return
+            self._send_json(200, {
+                'authenticated': True,
+                'user': {
+                    'userId': session['operatorId'],
+                    'email': session['email'],
+                    'role': session.get('role', 'Admin')
+                }
+            })
+            return
+
+        # 7e. Admin Logout Endpoint
+        if path == '/api/rvit/admin/logout':
+            token = self.headers.get('X-Admin-Token', '').strip()
+            auth_header = self.headers.get('Authorization', '').strip()
+            if auth_header.startswith('Bearer '):
+                token = auth_header.split('Bearer ', 1)[1].strip()
+            revoke_admin_session(token)
+            self._send_json(200, {'success': True, 'message': 'Session terminated.'})
+            return
+
+        self._send_json(404, {'error': 'Not Found'})
+
+    def _send_json(self, status_code, data):
+        resp_bytes = json.dumps(data).encode('utf-8')
+        self.send_response(status_code)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(resp_bytes)))
+        self._send_cors_headers()
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-RVIT-Auth, X-Admin-Token')
+        self.end_headers()
+        self.wfile.write(resp_bytes)
+
+    def do_OPTIONS(self):
+        self.send_response(200)
+        self._send_cors_headers()
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-RVIT-Auth, X-Admin-Token')
+        self.end_headers()
+
+def run_server():
+    server_cls = getattr(http.server, 'ThreadingHTTPServer', socketserver.ThreadingTCPServer)
+    server_cls.allow_reuse_address = True
+    with server_cls(("", PORT), RvitWebsiteHandler) as httpd:
+        print(f"RVIT Website & AI Backend Server running at http://localhost:{PORT}")
+        sys.stdout.flush()
+        httpd.serve_forever()
+
+if __name__ == '__main__':
+    run_server()

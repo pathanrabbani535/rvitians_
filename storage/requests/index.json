@@ -1,0 +1,26 @@
+[
+  {
+    "referenceId": "RVIT-2026-00002",
+    "clientName": "Priya Sharma",
+    "organization": "Apex Bistro",
+    "email": "priya@apexbistro.com",
+    "recommendedService": "Website Development",
+    "recommendedPlatform": "RVITians LaunchPad",
+    "status": "submitted",
+    "payloadHash": "2afc6d6087092232b887621a4e381f013cab1f928e738899efbf51c45650b99a",
+    "createdAt": "2026-11-14T12:21:49.343Z",
+    "updatedAt": "2026-11-14T12:21:49.343Z"
+  },
+  {
+    "referenceId": "RVIT-2026-00001",
+    "clientName": "Rahul Kumar",
+    "organization": "Bella Italia Bistro",
+    "email": "rahul@bellaitalia.com",
+    "recommendedService": "AI & Machine Learning",
+    "recommendedPlatform": "RVITians FlowEngine",
+    "status": "submitted",
+    "payloadHash": "dee6a99b6c2f6ad0b6be2bfa43a51a35e9b9335599e15e99cae8c69026352529",
+    "createdAt": "2026-11-14T12:20:22.322Z",
+    "updatedAt": "2026-11-14T12:20:22.322Z"
+  }
+]

@@ -1,0 +1,1157 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RVIT AI — Project Communication & Requirements Assistant | RVITIANS</title>
+  <!-- RVIT Institutional Favicon & Brand Icons -->
+  <link rel="icon" type="image/svg+xml" href="../images/rvit-favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="../images/rvit-favicon.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="../images/rvit-logo.png">
+  <link rel="shortcut icon" href="../images/rvit-favicon.svg" type="image/svg+xml" id="favicon">
+  <meta name="description"
+    content="Official RVIT AI Project Communication Assistant. Scope your digital project, build a structured project request, and connect directly with the RVITian engineering pods.">
+
+  <!-- Modern Inter & Monospace Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap"
+    rel="stylesheet">
+
+  <!-- AI Chatboard Favicon -->
+  <link rel="icon" type="image/svg+xml" href="../images/rvit-favicon.svg">
+
+  <!-- Instant Theme Bootstrapper (Prevents FOUC) -->
+  <script>
+    (function () {
+      try {
+        var savedTheme = localStorage.getItem('rvit_theme') || 'system';
+        var isDark = savedTheme === 'dark' || (savedTheme === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme-setting', savedTheme);
+      } catch (e) { }
+    })();
+  </script>
+
+  <!-- Core RVIT Stylesheets -->
+  <link rel="stylesheet" href="../styles/clientlibs-commons.css">
+  <link rel="stylesheet" href="../styles/style.css">
+  <link rel="stylesheet" href="../styles/rvit-chatboard.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+
+  <style>
+    html,
+    body {
+      height: 100%;
+      max-height: 100vh;
+      overflow: hidden;
+    }
+
+    body {
+      background-color: var(--rvit-bg);
+      font-family: var(--rvit-font);
+      margin: 0;
+      padding: 0;
+      height: 100vh;
+      max-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      color: var(--rvit-text);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      transition: background-color 0.25s cubic-bezier(0.16, 1, 0.3, 1), color 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+      position: relative;
+    }
+
+    /* Ambient Decorative Background Glows */
+    body::before {
+      content: '';
+      position: fixed;
+      top: -120px;
+      right: -80px;
+      width: 480px;
+      height: 480px;
+      background: radial-gradient(circle, rgba(2, 132, 199, 0.12) 0%, rgba(99, 102, 241, 0.08) 45%, transparent 70%);
+      border-radius: 50%;
+      pointer-events: none;
+      filter: blur(50px);
+      z-index: 0;
+      animation: rvitAtmosphereFloat 12s ease-in-out infinite alternate;
+    }
+
+    body::after {
+      content: '';
+      position: fixed;
+      bottom: -150px;
+      left: -100px;
+      width: 520px;
+      height: 520px;
+      background: radial-gradient(circle, rgba(139, 92, 246, 0.1) 0%, rgba(14, 165, 233, 0.06) 40%, transparent 70%);
+      border-radius: 50%;
+      pointer-events: none;
+      filter: blur(60px);
+      z-index: 0;
+      animation: rvitAtmosphereFloat 14s ease-in-out infinite alternate-reverse;
+    }
+
+    @keyframes rvitAtmosphereFloat {
+      0% { transform: translate(0, 0) scale(1); }
+      50% { transform: translate(-30px, 25px) scale(1.08); }
+      100% { transform: translate(25px, -20px) scale(0.96); }
+    }
+
+    /* Top Platform Header — Frosted Classy Navigation Bar */
+    .rvit-topbar {
+      flex: 0 0 auto;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(20px) saturate(180%);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      border-bottom: 1px solid var(--rvit-border);
+      padding: 12px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+      box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.04);
+      transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .rvit-topbar::after {
+      content: '';
+      position: absolute;
+      bottom: -1px;
+      left: 0;
+      right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(2, 132, 199, 0.45) 25%, rgba(139, 92, 246, 0.45) 75%, transparent);
+      pointer-events: none;
+    }
+
+    .rvit-topbar-brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      text-decoration: none;
+    }
+
+    .rvit-logo-badge {
+      position: relative;
+      overflow: hidden;
+      border-radius: 9999px;
+      background: #090d16;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 13.5px;
+      padding: 6px 14px 6px 12px;
+      letter-spacing: 0.5px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 4px 14px rgba(0, 0, 0, 0.35);
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease;
+      cursor: pointer;
+    }
+
+    .rvit-logo-badge:hover {
+      transform: translateY(-1px) scale(1.04);
+      box-shadow: 0 0 20px rgba(56, 189, 248, 0.55), 0 0 0 1.5px rgba(56, 189, 248, 0.65);
+    }
+
+    .rvit-topbar-title-wrap h1 {
+      font-size: 15.5px;
+      font-weight: 800;
+      color: var(--rvit-dark);
+      margin: 0;
+      letter-spacing: -0.3px;
+      background: linear-gradient(135deg, var(--rvit-dark) 40%, #0284c7 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .rvit-topbar-title-wrap p {
+      font-size: 11.5px;
+      color: #64748b;
+      margin: 0;
+      font-weight: 500;
+      letter-spacing: -0.1px;
+    }
+
+    .rvit-topbar-nav {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .rvit-nav-status-pill {
+      background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%);
+      border: 1px solid #a7f3d0;
+      color: #065f46;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 14px;
+      border-radius: 20px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 2px 6px rgba(16, 185, 129, 0.1);
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .rvit-nav-status-pill:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.18);
+    }
+
+    .rvit-pulse-circle {
+      position: relative;
+      width: 8px;
+      height: 8px;
+      background: #10b981;
+      border-radius: 50%;
+      box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+      animation: rvitPulseRadar 2.2s infinite;
+    }
+
+    @keyframes rvitPulseRadar {
+      0% {
+        transform: scale(0.95);
+        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+      }
+      70% {
+        transform: scale(1.05);
+        box-shadow: 0 0 0 9px rgba(16, 185, 129, 0);
+      }
+      100% {
+        transform: scale(0.95);
+        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+      }
+    }
+
+    .rvit-topbar-btn {
+      background: rgba(255, 255, 255, 0.85);
+      border: 1px solid var(--rvit-border);
+      color: var(--rvit-text);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 15px;
+      border-radius: 8px;
+      text-decoration: none;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .rvit-topbar-btn:hover {
+      background: var(--rvit-surface-subtle);
+      border-color: #cbd5e1;
+      color: var(--rvit-primary);
+      transform: translateY(-1.5px);
+      box-shadow: 0 4px 12px rgba(2, 132, 199, 0.12);
+    }
+
+    .rvit-topbar-btn:active {
+      transform: scale(0.97);
+    }
+
+    /* Main App Layout — Visual Stability & Layout Lock */
+    .rvit-app-main {
+      flex: 1 1 0%;
+      min-height: 0;
+      display: flex;
+      max-width: 1480px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 16px 22px;
+      gap: 22px;
+      height: calc(100vh - 66px);
+      max-height: calc(100vh - 66px);
+      box-sizing: border-box;
+      overflow: hidden;
+      contain: layout style;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Left Pane: Structured Project Request Builder */
+    .rvit-app-left-pane {
+      width: 440px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      max-height: 100%;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      scrollbar-gutter: stable;
+      border-radius: 16px;
+      transition: transform 0.3s ease;
+    }
+
+    #rvitProjectRequestBuilderContainer {
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Right Pane: Chat Stream & Composer */
+    .rvit-app-right-pane {
+      flex: 1 1 0%;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      max-height: 100%;
+      min-height: 0;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(20px) saturate(180%);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      border: 1px solid var(--rvit-border);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 8px 30px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.02);
+      contain: layout;
+      position: relative;
+    }
+
+    .rvit-chat-stream {
+      flex: 1 1 0%;
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      scrollbar-gutter: stable;
+      min-height: 0;
+      padding: 26px 30px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      background: transparent;
+      scroll-behavior: smooth;
+    }
+
+    .rvit-composer-wrap {
+      flex: 0 0 auto;
+      min-height: 76px;
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-top: 1px solid var(--rvit-border);
+      padding: 14px 22px;
+      z-index: 10;
+      box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.02);
+    }
+
+    [data-theme="dark"] body {
+      background: #080c14 !important;
+      color: #f1f5f9 !important;
+    }
+
+    [data-theme="dark"] body::before {
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.12) 0%, rgba(99, 102, 241, 0.07) 45%, transparent 70%) !important;
+    }
+
+    [data-theme="dark"] body::after {
+      background: radial-gradient(circle, rgba(139, 92, 246, 0.12) 0%, rgba(56, 189, 248, 0.06) 40%, transparent 70%) !important;
+    }
+
+    [data-theme="dark"] .rvit-topbar {
+      background: rgba(13, 19, 32, 0.88) !important;
+      border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+      box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45) !important;
+    }
+
+    [data-theme="dark"] .rvit-topbar-title-wrap h1 {
+      background: linear-gradient(135deg, #f8fafc 40%, #38bdf8 100%) !important;
+      -webkit-background-clip: text !important;
+      -webkit-text-fill-color: transparent !important;
+      background-clip: text !important;
+    }
+
+    [data-theme="dark"] .rvit-app-right-pane {
+      background: rgba(13, 19, 32, 0.82) !important;
+      border-color: rgba(255, 255, 255, 0.08) !important;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(56, 189, 248, 0.1) !important;
+    }
+
+    [data-theme="dark"] .rvit-chat-stream {
+      background: transparent !important;
+    }
+
+    [data-theme="dark"] .rvit-composer-wrap {
+      background: rgba(16, 23, 38, 0.95) !important;
+      border-top-color: rgba(255, 255, 255, 0.08) !important;
+      box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.3) !important;
+    }
+
+    /* Mobile segmented tab switcher */
+    .rvit-mobile-tabs {
+      display: none;
+      background: var(--rvit-surface);
+      border-bottom: 1px solid var(--rvit-border);
+      padding: 8px 12px;
+      gap: 8px;
+    }
+
+    .rvit-mobile-tab-btn {
+      flex: 1;
+      background: var(--rvit-surface-subtle);
+      border: 1px solid var(--rvit-border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--rvit-text-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .rvit-mobile-tab-btn.active {
+      background: var(--rvit-primary-soft);
+      border-color: var(--rvit-primary);
+      color: var(--rvit-primary);
+      box-shadow: 0 2px 8px rgba(2, 132, 199, 0.15);
+    }
+
+    @media (max-width: 991px) {
+      html,
+      body {
+        height: 100%;
+        max-height: 100vh;
+        overflow: hidden;
+      }
+
+      .rvit-app-main {
+        height: calc(100vh - 120px);
+        max-height: calc(100vh - 120px);
+        min-height: 0;
+        flex-direction: column;
+        padding: 12px 10px;
+        gap: 12px;
+        overflow: hidden;
+      }
+
+      .rvit-mobile-tabs {
+        display: flex;
+        flex: 0 0 auto;
+        position: sticky;
+        top: 0;
+        z-index: 999;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+      }
+
+      .rvit-mobile-tab-btn {
+        min-height: 44px;
+      }
+
+      .rvit-app-left-pane {
+        width: 100%;
+        height: 100%;
+        max-height: 100%;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        overscroll-behavior: contain;
+        display: none;
+      }
+
+      .rvit-app-left-pane.mobile-active {
+        display: flex;
+      }
+
+      .rvit-app-right-pane {
+        width: 100%;
+        height: 100%;
+        max-height: 100%;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .rvit-app-right-pane.mobile-hidden {
+        display: none;
+      }
+
+      .rvit-chat-stream {
+        flex: 1 1 0%;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+    }
+
+    @media (max-width: 576px) {
+      .rvit-topbar {
+        padding: 10px 14px;
+      }
+
+      .rvit-topbar-title-wrap h1 {
+        font-size: 13.5px;
+      }
+
+      .rvit-topbar-title-wrap p {
+        font-size: 10.5px;
+      }
+
+      .rvit-nav-status-pill {
+        display: none;
+      }
+
+      .rvit-textarea {
+        font-size: 16px !important;
+        /* Prevents iOS auto-zoom on input focus */
+      }
+
+      .rvit-msg {
+        max-width: 94%;
+      }
+
+      .rvit-welcome-card {
+        padding: 22px 18px;
+      }
+
+      .rvit-welcome-heading {
+        font-size: 20px;
+      }
+
+      .rvit-welcome-lead {
+        font-size: 14px;
+      }
+
+      .rvit-composer-wrap {
+        padding: 10px 12px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- Topbar / Institutional Navigation -->
+  <header class="rvit-topbar">
+    <a href="/index.html" class="rvit-topbar-brand" title="Return to RVITIANS Platform">
+      <span class="rvit-logo-badge">
+        <span class="shimmer-ring" aria-hidden="true"></span>
+        <i class="bi bi-stars"></i>
+        <span>RVIT AI</span>
+      </span>
+      <div class="rvit-topbar-title-wrap">
+        <h1>RVIT AI Project Communication Assistant</h1>
+        <p>Smart Project Planning &amp; Developer Intake</p>
+      </div>
+    </a>
+
+    <div class="rvit-topbar-nav">
+      <div class="rvit-nav-status-pill">
+        <span class="rvit-pulse-circle"></span>
+        <span>RVITian Pod Intake &bull; Ready</span>
+      </div>
+
+
+      <!-- Theme Switcher Menu -->
+      <div class="rvit-theme-dropdown-wrap">
+        <button type="button" class="rvit-topbar-btn rvit-theme-toggle-btn" id="rvitThemeDropdownBtn"
+          onclick="window.toggleThemeMenu(event)" aria-label="Select Theme" title="Switch Theme (Dark, Light, System)">
+          <i class="bi bi-circle-half" id="rvitThemeBtnIcon"></i>
+          <span class="d-none d-md-inline" id="rvitThemeBtnLabel">Theme</span>
+          <i class="bi bi-chevron-down" style="font-size: 10px; opacity: 0.7;"></i>
+        </button>
+        <div class="rvit-theme-menu" id="rvitThemeMenu">
+          <button type="button" class="rvit-theme-item" data-theme-val="light" onclick="window.setRvitTheme('light')">
+            <i class="bi bi-sun-fill text-warning"></i>
+            <span>Light</span>
+            <i class="bi bi-check2 rvit-theme-check"></i>
+          </button>
+          <button type="button" class="rvit-theme-item" data-theme-val="dark" onclick="window.setRvitTheme('dark')">
+            <i class="bi bi-moon-stars-fill text-info"></i>
+            <span>Dark</span>
+            <i class="bi bi-check2 rvit-theme-check"></i>
+          </button>
+          <button type="button" class="rvit-theme-item" data-theme-val="system" onclick="window.setRvitTheme('system')">
+            <i class="bi bi-display text-secondary"></i>
+            <span>System Default</span>
+            <i class="bi bi-check2 rvit-theme-check"></i>
+          </button>
+        </div>
+      </div>
+
+      <button type="button" class="rvit-topbar-btn" onclick="window.resetRVITChat()" title="Start New Consultation">
+        <i class="bi bi-arrow-clockwise"></i>
+        <span class="d-none d-sm-inline">New Consultation</span>
+      </button>
+      <a href="/index.html" class="rvit-topbar-btn" title="Back to Home Website">
+        <i class="bi bi-house-door"></i>
+        <span class="d-none d-sm-inline">Home</span>
+      </a>
+    </div>
+  </header>
+
+  <!-- Mobile Segmented View Tabs -->
+  <nav class="rvit-mobile-tabs" aria-label="Mobile Navigation">
+    <button type="button" class="rvit-mobile-tab-btn active" id="mobileTabChat"
+      onclick="window.switchMobileTab('chat')">
+      <i class="bi bi-stars"></i> AI Conversation
+    </button>
+    <button type="button" class="rvit-mobile-tab-btn" id="mobileTabBuilder" onclick="window.switchMobileTab('builder')">
+      <i class="bi bi-file-earmark-text-fill"></i> Project Request
+      <span class="badge bg-secondary" id="mobileReqBadge" style="font-size: 10px;">Draft</span>
+    </button>
+  </nav>
+
+  <!-- Main Dual-Pane Platform Layout -->
+  <main class="rvit-app-main">
+
+    <!-- Left Column: Structured Project Request Builder -->
+    <aside class="rvit-app-left-pane" id="rvitAppLeftPane" aria-label="Project Request Builder">
+      <div id="rvitProjectRequestBuilderContainer">
+        <!-- Rendered dynamically by scripts/rvit-chatboard.js -->
+      </div>
+    </aside>
+
+    <!-- Right Column: Interactive AI Chatboard Conversation -->
+    <section class="rvit-app-right-pane" id="rvitAppRightPane" aria-label="AI Chat Stream">
+
+      <!-- Right Chat Stream -->
+      <div class="rvit-chat-stream" id="rvitChatStream" role="log" aria-live="polite">
+        <!-- Populated dynamically with Initial Screen & messages -->
+      </div>
+
+      <!-- Hidden file input for document attachments -->
+      <input type="file" id="rvitFileInput" style="display: none;" multiple
+        accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg">
+
+      <!-- Chat Composer -->
+      <div class="rvit-composer-wrap">
+        <!-- Voice Input Live HUD & Animated Waveform -->
+        <div class="rvit-voice-hud" id="rvitVoiceHud" style="display: none;" role="status" aria-live="polite">
+          <div class="rvit-voice-hud-main">
+            <div class="rvit-voice-wave-bars" aria-hidden="true">
+              <span class="rvit-wave-bar"></span>
+              <span class="rvit-wave-bar"></span>
+              <span class="rvit-wave-bar"></span>
+              <span class="rvit-wave-bar"></span>
+              <span class="rvit-wave-bar"></span>
+            </div>
+            <div class="rvit-voice-hud-text">
+              <div class="rvit-voice-hud-title" id="rvitVoiceHudTitle">🎙️ Listening... Speak naturally</div>
+              <div class="rvit-voice-hud-preview" id="rvitVoiceHudPreview">Speak into your microphone now...</div>
+            </div>
+          </div>
+          <div class="rvit-voice-hud-actions">
+            <button type="button" class="rvit-voice-hud-done-btn" id="rvitVoiceStopBtn" title="Stop listening and insert words">
+              <i class="bi bi-check2"></i> Done
+            </button>
+            <button type="button" class="rvit-voice-hud-cancel-btn" id="rvitVoiceCancelBtn" title="Cancel voice input">
+              <i class="bi bi-x-lg"></i>
+            </button>
+          </div>
+        </div>
+
+        <form id="rvitComposerForm" class="rvit-composer-inner" onsubmit="event.preventDefault();">
+
+          <button type="button" class="rvit-composer-btn" id="rvitAttachBtn" title="Attach Document / Specification"
+            aria-label="Attach Document">
+            <i class="bi bi-paperclip"></i>
+          </button>
+
+          <textarea id="rvitChatInput" class="rvit-textarea" rows="1"
+            placeholder="Tell us what you want to build or ask about RVITians..." aria-label="Message input"></textarea>
+
+          <button type="button" class="rvit-composer-btn" id="rvitMicBtn" title="Voice Input"
+            aria-label="Search with voice">
+            <i class="bi bi-mic-fill"></i>
+          </button>
+
+          <button type="button" class="rvit-send-btn" id="rvitSendBtn" disabled title="Send" aria-label="Send message">
+            <i class="bi bi-arrow-up"></i>
+          </button>
+        </form>
+
+        <div class="rvit-composer-footer">
+          <span>Official RVITian Developer Communication Platform</span>
+          <span>Press <strong>Enter</strong> to send</span>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- =======================================================================
+       Interactive Edit Request Modal (Review Experience)
+       ======================================================================= -->
+  <div class="rvit-modal-overlay" id="rvitEditModal" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <div class="rvit-modal-dialog">
+      <div class="rvit-modal-header">
+        <h5 class="rvit-modal-title" id="editModalTitle">
+          <i class="bi bi-pencil-square text-primary"></i>
+          <span>Edit &amp; Review Project Request</span>
+        </h5>
+        <button type="button" class="rvit-modal-close" onclick="window.closeEditRequestModal()" title="Close">
+          <i class="bi bi-x-lg"></i>
+        </button>
+      </div>
+
+      <div class="rvit-modal-body">
+
+        <!-- Quality Warning Alert if information is missing or ambiguous -->
+        <div class="rvit-validation-banner" id="modalValidationNotice" style="display: none;">
+          <i class="bi bi-exclamation-circle-fill fs-5 text-warning flex-shrink-0"></i>
+          <div>
+            <strong>Quality Review Notice:</strong>
+            <div id="modalValidationText"></div>
+          </div>
+        </div>
+
+        <!-- 1. Client Contact Details [Required] -->
+        <div class="row g-2 mb-3">
+          <div class="col-md-6">
+            <label class="rvit-form-label" for="editClientName">
+              <span>Client Name <span class="text-danger">*</span></span>
+            </label>
+            <input type="text" id="editClientName" class="rvit-input" placeholder="e.g. Rahul Kumar" required>
+          </div>
+          <div class="col-md-6">
+            <label class="rvit-form-label" for="editEmail">
+              <span>Email Address</span>
+            </label>
+            <input type="email" id="editEmail" class="rvit-input" placeholder="e.g. rahul@example.com">
+          </div>
+          <div class="col-md-6">
+            <label class="rvit-form-label" for="editPhone">
+              <span>Phone Number</span>
+            </label>
+            <input type="tel" id="editPhone" class="rvit-input" placeholder="e.g. +1 (555) 019-2834">
+          </div>
+          <div class="col-md-6">
+            <label class="rvit-form-label" for="editOrganization">
+              <span>Organization / Brand</span>
+            </label>
+            <input type="text" id="editOrganization" class="rvit-input" placeholder="e.g. Bella Italia Bistro">
+          </div>
+          <small class="text-muted col-12" style="font-size: 11px;">At least one contact method (Email or Phone) is
+            required for team follow-up.</small>
+        </div>
+
+        <!-- 2. Project Name [Optional] -->
+        <div class="rvit-form-group">
+          <label class="rvit-form-label" for="editProject">
+            <span>Project Name</span>
+            <span class="rvit-tag-badge rvit-tag-optional">Optional</span>
+          </label>
+          <input type="text" id="editProject" class="rvit-input"
+            placeholder="e.g., Bella Italia Online Ordering Platform">
+        </div>
+
+        <!-- 3. Project Type [Categorized / Disambiguation] -->
+        <div class="rvit-form-group">
+          <label class="rvit-form-label" for="editProjectType">
+            <span>Project Type</span>
+            <span class="rvit-tag-badge rvit-tag-optional">Categorization</span>
+          </label>
+          <select id="editProjectType" class="rvit-select">
+            <option value="">-- Select or Confirm Project Category --</option>
+            <option value="Restaurant &amp; Hospitality Web Portal">Restaurant &amp; Hospitality Web Portal</option>
+            <option value="Enterprise SaaS Architecture">Enterprise SaaS Architecture</option>
+            <option value="E-Commerce &amp; Digital Storefront">E-Commerce &amp; Digital Storefront</option>
+            <option value="Cloud Modernization &amp; Infrastructure">Cloud Modernization &amp; Infrastructure</option>
+            <option value="AI &amp; Intelligent Automation Solution">AI &amp; Intelligent Automation Solution</option>
+            <option value="Mobile Application (iOS / Android)">Mobile Application (iOS / Android)</option>
+            <option value="Custom Web Application">Custom Web Application</option>
+          </select>
+        </div>
+
+        <!-- 4. Project Goal [Required] -->
+        <div class="rvit-form-group">
+          <label class="rvit-form-label" for="editGoal">
+            <span>Project Goal <span class="text-danger">*</span></span>
+            <span class="rvit-tag-badge rvit-tag-required">Required</span>
+          </label>
+          <textarea id="editGoal" class="rvit-form-textarea" rows="3"
+            placeholder="Describe what you want to build and the core problem it solves..." required></textarea>
+        </div>
+
+        <!-- 5. Requirements (Add / Remove / Edit) -->
+        <div class="rvit-form-group">
+          <label class="rvit-form-label">
+            <span>Requirements Specifications</span>
+            <span class="rvit-tag-badge rvit-tag-optional">Discrete Items</span>
+          </label>
+
+          <div class="rvit-edit-req-list" id="modalReqsList">
+            <!-- Populated dynamically with current requirements + remove button -->
+          </div>
+
+          <div class="rvit-add-req-row">
+            <input type="text" id="newReqInput" class="rvit-input"
+              placeholder="Add a new requirement (e.g. Table reservation system with email alerts)...">
+            <button type="button" class="btn btn-sm btn-outline-primary fw-bold"
+              onclick="window.addRequirementFromModal()">
+              <i class="bi bi-plus-lg"></i> Add
+            </button>
+          </div>
+        </div>
+
+        <!-- 6. Additional Requirements [Optional] -->
+        <div class="rvit-form-group">
+          <label class="rvit-form-label" for="editAdditional">
+            <span>Additional Requirements</span>
+            <span class="rvit-tag-badge rvit-tag-optional">Optional</span>
+          </label>
+          <textarea id="editAdditional" class="rvit-form-textarea" rows="2"
+            placeholder="e.g., Stripe payment integration, WhatsApp reservation alerts, mobile responsive UI..."></textarea>
+        </div>
+
+        <!-- 7. Attachments [Optional] -->
+        <div class="rvit-form-group">
+          <label class="rvit-form-label">
+            <span>Attachments</span>
+            <span class="rvit-tag-badge rvit-tag-optional">Optional</span>
+          </label>
+          <div id="modalAttachmentsList" class="rvit-attach-chips mb-2">
+            <!-- Rendered dynamically -->
+          </div>
+          <button type="button" class="btn btn-sm btn-outline-secondary"
+            onclick="document.getElementById('rvitFileInput').click()">
+            <i class="bi bi-paperclip"></i> Upload Document / Specification
+          </button>
+        </div>
+
+        <!-- 8. Other Information [Optional] -->
+        <div class="rvit-form-group">
+          <label class="rvit-form-label" for="editOther">
+            <span>Other Information</span>
+            <span class="rvit-tag-badge rvit-tag-optional">Optional</span>
+          </label>
+          <input type="text" id="editOther" class="rvit-input"
+            placeholder="e.g., Target Launch: 6 weeks • Budget Horizon: $10,000">
+        </div>
+
+      </div>
+
+      <div class="rvit-modal-footer">
+        <button type="button" class="btn-rvit-return-chat" onclick="window.returnToConversationFromModal()">
+          <i class="bi bi-arrow-left"></i> Return to Conversation &amp; Continue Answering
+        </button>
+        <button type="button" class="btn btn-primary fw-bold px-4" onclick="window.saveRequestEdits()">
+          <i class="bi bi-check-lg"></i> Save Changes
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       Official RVIT Project Request Printable Receipt
+       ======================================================================= -->
+  <div class="rvit-modal-overlay rvit-receipt-modal-overlay" id="rvitConfirmModal" role="dialog" aria-modal="true"
+    aria-labelledby="receiptDocHeading">
+    <div class="rvit-receipt-modal-dialog">
+
+      <!-- Screen-Only Top Action Bar (Hidden in print) -->
+      <div class="receipt-screen-toolbar no-print">
+        <div class="receipt-toolbar-status">
+          <span class="receipt-pill-success"><i class="bi bi-check-circle-fill"></i> SUBMITTED</span>
+          <span class="receipt-toolbar-text">Official RVIT Project Request Document</span>
+        </div>
+        <div class="receipt-toolbar-actions">
+          <div class="receipt-copies-wrapper" title="Set number of printed copies">
+            <span class="receipt-copies-label"><i class="bi bi-files me-1"></i>Copies:</span>
+            <div class="receipt-copies-stepper">
+              <button type="button" class="btn-copy-step" onclick="window.changeReceiptCopies(-1)" title="Decrease copies" aria-label="Decrease copies">-</button>
+              <input type="number" id="receiptCopiesTop" value="1" min="1" max="10" readonly aria-label="Number of copies" onchange="window.setReceiptCopies(this.value)">
+              <button type="button" class="btn-copy-step" onclick="window.changeReceiptCopies(1)" title="Increase copies" aria-label="Increase copies">+</button>
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm fw-bold px-3" onclick="window.printConfirmedBrief()"
+            title="Print this official receipt (A4 format)">
+            <i class="bi bi-printer-fill me-1"></i> Print Receipt
+          </button>
+          <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" onclick="window.downloadCurrentReceipt()"
+            title="Download Official Receipt (.HTML)">
+            <i class="bi bi-file-earmark-arrow-down-fill me-1"></i> Download (.HTML)
+          </button>
+          <button type="button" class="btn btn-outline-secondary btn-sm fw-semibold rvit-copy-req-id-btn"
+            onclick="window.copyConfirmedRequestId()" title="Copy Request ID">
+            <i class="bi bi-clipboard me-1"></i> Copy ID
+          </button>
+          <button type="button" class="btn btn-light btn-sm border" onclick="window.closeConfirmModal()"
+            title="Close document preview">
+            <i class="bi bi-x-lg"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Printable Document Paper Container -->
+      <div id="rvitReceiptPagesContainer">
+        <article class="rvit-receipt-document" id="rvitReceiptDocument">
+
+        <!-- Document Header -->
+        <header class="receipt-doc-header">
+          <div class="receipt-brand-col">
+            <div class="receipt-brand-badge">
+              <span class="rvit-logo-badge" style="cursor: default; pointer-events: none;">
+                <i class="bi bi-stars"></i>
+                <span>RVIT AI</span>
+              </span>
+              <span class="receipt-brand-title">RVITIANS</span>
+            </div>
+            <p class="receipt-brand-tagline">College Engineering Platform &bull; Enterprise SaaS Solutions</p>
+            <p class="receipt-brand-address">Dedicated Engineering Pods &bull; Agile Delivery &bull; Intake Desk</p>
+          </div>
+
+          <div class="receipt-meta-col">
+            <div class="receipt-doc-badge">OFFICIAL INTAKE RECEIPT</div>
+            <h1 class="receipt-doc-heading" id="receiptDocHeading">PROJECT REQUEST RECEIPT</h1>
+            <div class="receipt-request-no-row">
+              <span class="receipt-lbl">Request No:</span>
+              <strong class="receipt-req-val receipt-req-id-text" id="receiptTopReqId">RVIT-2026-XXXXX</strong>
+            </div>
+          </div>
+        </header>
+
+        <div class="receipt-divider-thick"></div>
+
+        <!-- Two-Column Meta Section: CLIENT DETAILS | REQUEST DETAILS -->
+        <section class="receipt-two-col-grid" aria-label="Submission Meta">
+
+          <!-- Column 1: Client Details -->
+          <div class="receipt-panel">
+            <div class="receipt-panel-header">CLIENT DETAILS</div>
+            <table class="receipt-kv-table">
+              <tbody>
+                <tr>
+                  <td class="receipt-k">Client Name:</td>
+                  <td class="receipt-v" id="receiptClientName">Not provided</td>
+                </tr>
+                <tr>
+                  <td class="receipt-k">Email:</td>
+                  <td class="receipt-v" id="receiptClientEmail">Not provided</td>
+                </tr>
+                <tr>
+                  <td class="receipt-k">Phone:</td>
+                  <td class="receipt-v" id="receiptClientPhone">Not provided</td>
+                </tr>
+                <tr>
+                  <td class="receipt-k">Organization:</td>
+                  <td class="receipt-v" id="receiptClientOrg">Not provided</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Column 2: Request Details -->
+          <div class="receipt-panel">
+            <div class="receipt-panel-header">REQUEST DETAILS</div>
+            <table class="receipt-kv-table">
+              <tbody>
+                <tr>
+                  <td class="receipt-k">Request ID:</td>
+                  <td class="receipt-v"><strong class="receipt-req-id-text" id="confirmedRequestId">RVIT-2026-XXXXX</strong></td>
+                </tr>
+                <tr>
+                  <td class="receipt-k">Date &amp; Time:</td>
+                  <td class="receipt-v" id="receiptSubmissionDate">-</td>
+                </tr>
+                <tr>
+                  <td class="receipt-k">Intake Status:</td>
+                  <td class="receipt-v"><span class="receipt-status-badge">SUBMITTED</span></td>
+                </tr>
+                <tr>
+                  <td class="receipt-k">Submission Channel:</td>
+                  <td class="receipt-v">RVIT AI Assistant &bull; Web Intake</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Project Details Section -->
+        <section class="receipt-section" aria-label="Project Details">
+          <div class="receipt-section-header">PROJECT DETAILS</div>
+          <table class="receipt-kv-table receipt-kv-table-full">
+            <tbody>
+              <tr>
+                <td class="receipt-k" style="width: 22%;">Project Title:</td>
+                <td class="receipt-v" id="receiptProjectTitle">Not provided</td>
+              </tr>
+              <tr>
+                <td class="receipt-k">Project Type:</td>
+                <td class="receipt-v" id="receiptProjectType">Custom Web Application</td>
+              </tr>
+              <tr>
+                <td class="receipt-k">Project Goal:</td>
+                <td class="receipt-v" id="receiptProjectGoal">Not provided</td>
+              </tr>
+              <tr>
+                <td class="receipt-k">Target Users:</td>
+                <td class="receipt-v" id="receiptTargetUsers">Not provided</td>
+              </tr>
+              <tr>
+                <td class="receipt-k">Platform:</td>
+                <td class="receipt-v" id="receiptPlatform">Web &amp; Cloud Platform</td>
+              </tr>
+              <tr>
+                <td class="receipt-k">Launch Timeline:</td>
+                <td class="receipt-v" id="receiptLaunchTimeline">Determined during engineering pod scoping</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <!-- Requirements Table Section -->
+        <section class="receipt-section" aria-label="Requirements Specifications">
+          <div class="receipt-section-header">REQUIREMENTS SPECIFICATIONS</div>
+          <table class="receipt-data-table" id="receiptReqsTable">
+            <thead>
+              <tr>
+                <th style="width: 10%;">SL</th>
+                <th style="width: 68%;">REQUIREMENT</th>
+                <th style="width: 22%; text-align: right;">DETAILS</th>
+              </tr>
+            </thead>
+            <tbody id="receiptReqsTableBody">
+              <!-- Dynamically populated from actual project requirements -->
+              <tr>
+                <td>1</td>
+                <td>Project specifications captured in scope goal</td>
+                <td style="text-align: right;"><span class="receipt-table-pill">Required</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <!-- Additional Information Section -->
+        <section class="receipt-section" aria-label="Additional Information">
+          <div class="receipt-section-header">ADDITIONAL INFORMATION</div>
+          <table class="receipt-kv-table receipt-kv-table-full">
+            <tbody>
+              <tr>
+                <td class="receipt-k" style="width: 22%;">Additional Notes:</td>
+                <td class="receipt-v" id="receiptAdditionalNotes">None specified</td>
+              </tr>
+              <tr>
+                <td class="receipt-k">Attachments:</td>
+                <td class="receipt-v" id="receiptAttachments">None</td>
+              </tr>
+              <tr>
+                <td class="receipt-k">References:</td>
+                <td class="receipt-v" id="receiptReferences">None</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <!-- Request Status & Prominent Request ID -->
+        <section class="receipt-status-section" aria-label="Official Status and Request Identifier">
+          <div class="receipt-status-callout">
+            <div class="receipt-status-row">
+              <span class="receipt-status-title">Request Status:</span>
+              <strong class="receipt-status-val">SUBMITTED</strong>
+            </div>
+            <div class="receipt-id-highlight-box">
+              <div class="receipt-id-small-label">OFFICIAL REQUEST IDENTIFIER</div>
+              <div class="receipt-id-big-value">
+                <span class="receipt-req-id-text" id="receiptBigReqId">RVIT-2026-XXXXX</span>
+                <button type="button" class="receipt-inline-copy-btn no-print rvit-copy-req-id-btn"
+                  onclick="window.copyConfirmedRequestId()" title="Copy Request ID">
+                  <i class="bi bi-clipboard"></i> Copy
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Official Institutional Document Footer -->
+        <footer class="receipt-doc-footer">
+          <div class="receipt-footer-notes">
+            <p><strong>Thank you for contacting the RVITian developer team.</strong></p>
+            <p>Your project request has been successfully submitted and logged into the RVITian project allocation queue. An engineering pod technical lead will review your specifications and contact you via your provided details.</p>
+            <p class="receipt-footer-warning">Please keep this Request ID (<strong class="receipt-req-id-text" id="receiptFooterReqId">RVIT-2026-XXXXX</strong>) for all future communication and status tracking.</p>
+          </div>
+
+          <div class="receipt-signatures-grid">
+            <div class="receipt-signature-block receipt-client-ack-block">
+              <div class="receipt-sign-line"></div>
+              <div class="receipt-sign-label">CLIENT ACKNOWLEDGMENT</div>
+            </div>
+            <div class="receipt-signature-block receipt-pod-lead-block">
+              <div class="receipt-sign-line">
+                <span class="receipt-seal-mark">RVIT INTAKE &bull; VERIFIED</span>
+              </div>
+              <div class="receipt-sign-label">RVIT Engineering Platform Pod Lead</div>
+            </div>
+          </div>
+
+          <div class="receipt-fineprint">
+            <span>RVITian Enterprise Solutions &bull; Official Digital Project Intake</span>
+            <span>Document Generated: <span id="receiptGeneratedDate">-</span></span>
+          </div>
+        </footer>
+
+        </article>
+      </div>
+
+      <!-- Screen-Only Bottom Action Bar -->
+      <div class="receipt-screen-bottom-bar no-print">
+        <div class="receipt-copies-wrapper me-auto" title="Set number of printed copies">
+          <span class="receipt-copies-label"><i class="bi bi-files me-1"></i>Copies to Print:</span>
+          <div class="receipt-copies-stepper">
+            <button type="button" class="btn-copy-step" onclick="window.changeReceiptCopies(-1)" title="Decrease copies" aria-label="Decrease copies">-</button>
+            <input type="number" id="receiptCopiesBottom" value="1" min="1" max="10" readonly aria-label="Number of copies" onchange="window.setReceiptCopies(this.value)">
+            <button type="button" class="btn-copy-step" onclick="window.changeReceiptCopies(1)" title="Increase copies" aria-label="Increase copies">+</button>
+          </div>
+          <span class="receipt-copies-hint" id="receiptCopiesHint">1 Sheet (Original Record)</span>
+        </div>
+        <button type="button" class="btn btn-outline-secondary px-4 fw-semibold" onclick="window.closeConfirmModal()">
+          Close
+        </button>
+        <button type="button" class="btn btn-outline-primary px-3 fw-semibold" onclick="window.downloadCurrentReceipt()"
+          title="Download Official Receipt (.HTML)">
+          <i class="bi bi-file-earmark-arrow-down-fill me-1"></i> Download Receipt (.HTML)
+        </button>
+        <button type="button" class="btn btn-primary px-4 fw-bold" onclick="window.printConfirmedBrief()">
+          <i class="bi bi-printer-fill me-1"></i> Print Receipt
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="../scripts/clientlibs-commons.js"></script>
+  <script src="../scripts/service-receipt.js"></script>
+  <script src="../scripts/rvit-chatboard.js"></script>
+
+  <script>
+    // Mobile responsive tab switcher
+    window.switchMobileTab = function (tab) {
+      const left = document.getElementById('rvitAppLeftPane');
+      const right = document.getElementById('rvitAppRightPane');
+      const btnChat = document.getElementById('mobileTabChat');
+      const btnBuilder = document.getElementById('mobileTabBuilder');
+
+      if (tab === 'builder') {
+        left.classList.add('mobile-active');
+        right.classList.add('mobile-hidden');
+        btnBuilder.classList.add('active');
+        btnChat.classList.remove('active');
+      } else {
+        left.classList.remove('mobile-active');
+        right.classList.remove('mobile-hidden');
+        btnChat.classList.add('active');
+        btnBuilder.classList.remove('active');
+      }
+    };
+  </script>
+
+</body>
+
+</html>

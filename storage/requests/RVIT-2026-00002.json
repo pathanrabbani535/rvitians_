@@ -1,0 +1,37 @@
+{
+  "referenceId": "RVIT-2026-00002",
+  "status": "submitted",
+  "draft": {
+    "clientName": "Priya Sharma",
+    "organization": "Apex Bistro",
+    "email": "priya@apexbistro.com",
+    "phone": "",
+    "projectTitle": "",
+    "projectType": "Restaurant & Hospitality Web Portal",
+    "projectGoal": "Create a restaurant website with online ordering and table reservations",
+    "recommendedService": "Website Development",
+    "recommendedPlatform": "RVITians LaunchPad",
+    "features": [
+      "Interactive menu & online ordering",
+      "Online booking & reservations"
+    ],
+    "additionalRequirements": "",
+    "attachments": [],
+    "budgetRange": "",
+    "timeline": "",
+    "deploymentPreference": "Cloud (AWS / Azure)"
+  },
+  "payloadHash": "2afc6d6087092232b887621a4e381f013cab1f928e738899efbf51c45650b99a",
+  "sessionTokenHash": "3cf92d0aca26b8a69b43c3e13db2ad61f385a139b8f2c5ace7290035c6302f0f",
+  "createdAt": "2026-11-14T12:21:49.343Z",
+  "updatedAt": "2026-11-14T12:21:49.343Z",
+  "messages": [
+    {
+      "id": "953e4e3a-2db3-478b-a957-991fcacafe6d",
+      "sender": "system",
+      "authorName": "RVITians Intake Pod",
+      "content": "Project brief RVIT-2026-00002 logged under RVITians LaunchPad (Website Development). An engineering lead will perform technical triage shortly.",
+      "createdAt": "2026-11-14T12:21:49.343Z"
+    }
+  ]
+}
