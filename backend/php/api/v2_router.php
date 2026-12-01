@@ -13,7 +13,15 @@ send_security_headers();
 
 function rvit_crew_ops_path(): string
 {
-    return dirname(__DIR__) . '/storage/crew_ops.json';
+    $bundled = dirname(__DIR__) . '/storage/crew_ops.json';
+    if (getenv('VERCEL')) {
+        $tmpPath = sys_get_temp_dir() . '/rvit_crew_ops.json';
+        if (!is_file($tmpPath) && is_file($bundled)) {
+            @copy($bundled, $tmpPath);
+        }
+        return $tmpPath;
+    }
+    return $bundled;
 }
 
 function rvit_save_crew_ops(array $ops): void
