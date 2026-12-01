@@ -25,23 +25,23 @@ Options -Indexes -MultiViews
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
-    # Block direct web access to private directories and internal PHP entry helpers
-    RewriteRule ^(src|storage|backups|node_modules|php/database|php/includes|php/storage|php/uploads|php/tests)/ - [F,L]
-    RewriteRule ^(router\.php|php/(config|router)\.php|php/api/v2_router\.php)$ - [F,L]
+    # Block direct web access to private directories and internal backend/frontend source files
+    RewriteRule ^(frontend/src|frontend/node_modules|backend/php|backend/storage|backend/backups|storage|backups|node_modules)/ - [F,L]
+    RewriteRule ^backend/(router\.php|server\.ts|\.env\.example)$ - [F,L]
 
     # Preserve Authorization header for cPanel PHP-FPM / CGI / LSAPI / suPHP
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
-    # Map /assets/* to public/assets/* when present (works at root / or subdirectory)
+    # Map /assets/* to frontend/public/assets/* when present (works at root / or subdirectory)
     RewriteCond %{REQUEST_FILENAME} !-f
-    RewriteRule ^assets/(.*)$ public/assets/$1 [L]
+    RewriteRule ^assets/(.*)$ frontend/public/assets/$1 [L]
 
-    # Serve existing static files (dist/*, public/assets/*, etc.) directly
+    # Serve existing static files (frontend/dist/*, frontend/public/assets/*, etc.) directly
     RewriteCond %{REQUEST_FILENAME} -f
     RewriteRule ^ - [L]
 
-    # Route everything else (SPA routes, /api/*, /robots.txt, /sitemap.xml) through index.php
-    RewriteRule ^ index.php [QSA,L]
+    # Route everything else (SPA routes, /api/*, /robots.txt, /sitemap.xml) through backend/index.php
+    RewriteRule ^ backend/index.php [QSA,L]
 </IfModule>
 

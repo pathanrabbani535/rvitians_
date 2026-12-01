@@ -1,0 +1,152 @@
+{
+    "attendance": {
+        "2026-11-28:24HU1A05F2": {
+            "rollNumber": "24HU1A05F2",
+            "date": "2026-11-28",
+            "status": "present",
+            "markedAt": "2026-11-28T16:48:10+00:00"
+        },
+        "2026-11-30:24HU1A05I6": {
+            "rollNumber": "24HU1A05I6",
+            "date": "2026-11-30",
+            "status": "present",
+            "markedAt": "2026-11-30T14:46:15+00:00"
+        }
+    },
+    "teams": [
+        {
+            "id": "team-r-nova",
+            "name": "R-Nova",
+            "projectName": "",
+            "status": "available",
+            "leaderRollNumber": "24HU1A05F2",
+            "memberRollNumbers": [
+                "24HU1A05F2",
+                "24HU1A05I6",
+                "24HU1A44A7",
+                "24HU1A4220"
+            ],
+            "createdAt": "2026-11-28T00:00:00+00:00"
+        },
+        {
+            "id": "team-fantastic-four",
+            "name": "Fantastic Four",
+            "projectName": "",
+            "status": "available",
+            "leaderRollNumber": "24HU1A42E1",
+            "memberRollNumbers": [
+                "24HU1A42E1",
+                "24HU1A42F8",
+                "25HU1A05B3",
+                "24HU1A4273"
+            ],
+            "createdAt": "2026-11-28T00:00:00+00:00"
+        },
+        {
+            "id": "team-vanguard-core",
+            "name": "Vanguard Core Squad",
+            "projectName": "",
+            "status": "available",
+            "leaderRollNumber": "RVIT-VG-001",
+            "memberRollNumbers": [
+                "RVIT-VG-001",
+                "RVIT-VG-002",
+                "RVIT-VG-003",
+                "RVIT-VG-004"
+            ],
+            "createdAt": "2026-11-28T00:00:00+00:00"
+        }
+    ],
+    "roles": {
+        "24HU1A05C6": "admin",
+        "24HU1A05D2": "admin",
+        "24HU1A05D9": "crm",
+        "24HU1A05F2": "crm",
+        "24HU1A42E1": "team_leader",
+        "RVIT-VG-001": "admin",
+        "RVIT-VG-002": "admin",
+        "RVIT-VG-003": "admin",
+        "RVIT-VG-004": "admin",
+        "25HU1A05B3": "crm"
+    },
+    "portfolioTeams": {
+        "1": [
+            "Pathan Rabbani"
+        ],
+        "medico-overseas": [
+            "Pathan Rabbani"
+        ]
+    },
+    "directoryProfiles": {
+        "24HU1A05F2": {
+            "rollNumber": "24HU1A05F2",
+            "id": "tm-24HU1A05F2",
+            "name": "Pathan Rabbani",
+            "year": "3rd Year",
+            "branch": "CSE",
+            "role": "",
+            "accessRole": "team_leader",
+            "workMode": "team",
+            "department": "",
+            "email": "pathanrabbani535@gmail.com",
+            "phone": "7013488295",
+            "githubUrl": "",
+            "linkedinUrl": "",
+            "location": "tenali,guntur,anadhra pradesh",
+            "skills": [],
+            "currentProject": "Unassigned",
+            "status": "available",
+            "syncedAt": "2026-11-30T07:34:13+00:00",
+            "bio": "",
+            "portfolioUrl": "",
+            "availabilityStatus": "available"
+        },
+        "24HU1A05C6": {
+            "rollNumber": "24HU1A05C6",
+            "id": "tm-24HU1A05C6",
+            "name": "K. Hari Chandra Sekhar",
+            "year": "3rd Year",
+            "branch": "CSE",
+            "role": "Tech Admin",
+            "accessRole": "admin",
+            "workMode": "team",
+            "department": "Engineering",
+            "email": "hari@gmail.com",
+            "phone": "",
+            "githubUrl": "",
+            "linkedinUrl": "",
+            "location": "Guntur, AP",
+            "skills": [],
+            "currentProject": "Unassigned",
+            "status": "available",
+            "bio": "",
+            "portfolioUrl": "",
+            "isMainSuperAdmin": false,
+            "availabilityStatus": "available",
+            "attendance": {
+                "rollNumber": "24HU1A05C6",
+                "date": "2026-11-30",
+                "status": "absent"
+            },
+            "syncedAt": "2026-11-30T09:15:24+00:00"
+        }
+    },
+    "workModes": {
+        "24HU1A05F2": "team",
+        "24HU1A05C6": "team",
+        "24HU1A05D2": "team",
+        "24HU1A05D9": "team"
+    },
+    "projects": {
+        "24HU1A05F2": "Unassigned",
+        "24HU1A05C6": "Unassigned",
+        "24HU1A05D2": "Unassigned",
+        "24HU1A05D9": "Unassigned",
+        "24HU1A05I6": "Unassigned",
+        "24HU1A44A7": "Unassigned",
+        "24HU1A4220": "Unassigned"
+    },
+    "soloProjects": [],
+    "crmMembers": [],
+    "predefinedPositionsSeeded": true
+}

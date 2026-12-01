@@ -1,0 +1,47 @@
+name: RVITians CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    name: TypeCheck, Build, PHP Lint & Security Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          tools: none
+
+      - name: Install dependencies via lockfile
+        run: npm ci
+
+      - name: TypeScript type check
+        run: npm run lint
+
+      - name: Vite production build
+        run: npm run build
+
+      - name: PHP syntax lint across production PHP files
+        run: |
+          php -l index.php
+          php -l router.php
+          find php -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Run Node.js unit and security regression tests
+        run: npm test
+
