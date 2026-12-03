@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronUp, Share2, Users, X } from 'lucide-react';
 import type { SocialLinkItem, SocialPlatformId } from '../types/rvitians';
 import { getVisibleSocialLinks } from '../utils/rvitiansLogic';
+import { SnowCapOverlay, type SeasonalAtmosphereMode } from './SeasonalSnowfall';
 
 const SOCIAL_SUBTITLES: Record<SocialPlatformId, string> = {
   instagram: 'Follow our journey',
@@ -103,9 +104,11 @@ export function SocialBrandIcon({
 
 interface FloatingShareMenuProps {
   links: readonly SocialLinkItem[];
+  snowActive?: boolean;
+  seasonMode?: SeasonalAtmosphereMode;
 }
 
-export function FloatingShareMenu({ links }: FloatingShareMenuProps) {
+export function FloatingShareMenu({ links, snowActive = false, seasonMode = 'auto' }: FloatingShareMenuProps) {
   const [open, setOpen] = useState(false);
   const [hoveredId, setHoveredId] = useState<SocialPlatformId | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -364,6 +367,7 @@ export function FloatingShareMenu({ links }: FloatingShareMenuProps) {
               : 'bg-white/95 dark:bg-[#0D162B]/95 backdrop-blur-md text-slate-800 dark:text-slate-100 border border-indigo-200/80 dark:border-blue-500/40 shadow-[0_10px_26px_-8px_rgba(37,99,235,0.28)] hover:border-blue-500 dark:hover:border-sky-400 hover:text-blue-700 dark:hover:text-sky-300 hover:scale-[1.03] hover:shadow-[0_14px_30px_-6px_rgba(56,189,248,0.42)] active:scale-95'
           }`}
         >
+          <SnowCapOverlay active={snowActive} mode={seasonMode} />
           {open ? (
             <X className="w-4 h-4 shrink-0 transition-transform duration-300 rotate-90" aria-hidden="true" />
           ) : (

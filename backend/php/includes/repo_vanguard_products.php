@@ -346,6 +346,10 @@ function rvit_repo_get_system_settings(): array
             $latest = (string)$r['updated_at'];
         }
     }
+    $validSeasons = ['auto', 'winter', 'spring', 'summer', 'monsoon', 'autumn', 'off'];
+    $rawSeason = (string)($map['seasonal_atmosphere'] ?? 'auto');
+    $season = in_array($rawSeason, $validSeasons, true) ? $rawSeason : 'auto';
+
     return [
         'siteTitle' => $map['site_title'] ?? 'RVITians — Software Engineering & Technology Solutions',
         'maintenanceMode' => ($map['maintenance_mode'] ?? '0') === '1',
@@ -354,6 +358,7 @@ function rvit_repo_get_system_settings(): array
         'acceptNewRequests' => ($map['accept_new_requests'] ?? $map['allow_public_chat'] ?? '1') === '1',
         'defaultPageSize' => max(5, min(100, (int)($map['default_page_size'] ?? 25))),
         'backupRetentionDays' => max(7, min(365, (int)($map['backup_retention_days'] ?? 30))),
+        'seasonalAtmosphere' => $season,
         'lastBackupAt' => ($map['last_backup_at'] ?? '') !== '' ? $map['last_backup_at'] : null,
         'updatedAt' => $latest,
     ];
@@ -362,6 +367,11 @@ function rvit_repo_get_system_settings(): array
 function rvit_repo_update_system_settings(array $payload, array $actor): array
 {
     $pdo = rvit_db();
+    $validSeasons = ['auto', 'winter', 'spring', 'summer', 'monsoon', 'autumn', 'off'];
+    if (array_key_exists('seasonalAtmosphere', $payload)) {
+        $candSeason = strtolower(trim((string)$payload['seasonalAtmosphere']));
+        $payload['seasonalAtmosphere'] = in_array($candSeason, $validSeasons, true) ? $candSeason : 'auto';
+    }
     $map = [
         'siteTitle' => ['key' => 'site_title', 'len' => 200],
         'maintenanceMode' => ['key' => 'maintenance_mode', 'bool' => true],
@@ -370,6 +380,7 @@ function rvit_repo_update_system_settings(array $payload, array $actor): array
         'acceptNewRequests' => ['key' => 'accept_new_requests', 'bool' => true],
         'defaultPageSize' => ['key' => 'default_page_size', 'int' => true],
         'backupRetentionDays' => ['key' => 'backup_retention_days', 'int' => true],
+        'seasonalAtmosphere' => ['key' => 'seasonal_atmosphere', 'len' => 24],
     ];
     $stmt = $pdo->prepare(
         'INSERT INTO system_settings (setting_key, setting_value) VALUES (:k, :v)

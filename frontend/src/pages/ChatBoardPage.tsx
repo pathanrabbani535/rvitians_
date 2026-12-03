@@ -4,11 +4,13 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  BellRing,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
+  Clock,
   Cloud,
   Compass,
   Copy,
@@ -20,6 +22,7 @@ import {
   Lock,
   MessageSquare,
   Mic,
+  Moon,
   Paperclip,
   Pencil,
   Plus,
@@ -34,6 +37,7 @@ import {
   Smartphone,
   Sparkles,
   Square,
+  Sun,
   Upload,
   User,
   X,
@@ -41,7 +45,7 @@ import {
 import talksyWelcomeBotImg from '../assets/talksy-welcome-bot.jpg';
 import { TalksyAiPill } from '../components/TalksyAiPill';
 import { EditRequestModal } from '../components/chat/EditRequestModal';
-import { ProjectReceiptModal } from '../components/chat/ProjectReceiptModal';
+import { downloadReceiptHtml, ProjectReceiptModal } from '../components/chat/ProjectReceiptModal';
 import {
   findServiceOptionByTitle,
   getWizardGoalChoices,
@@ -71,6 +75,8 @@ interface ChatBoardPageProps {
     options?: { focusId?: string; prefillService?: string; prefillDescription?: string },
   ) => void;
   onBack?: () => void;
+  theme?: 'light' | 'dark';
+  onToggleTheme?: () => void;
 }
 
 interface InteractiveChatMessage extends ChatTurnMessage {
@@ -94,7 +100,7 @@ function createInitialAssistantMessage(): InteractiveChatMessage {
     id: 'ai-welcome-initial',
     role: 'assistant',
     content:
-      "Hi there! I'm **Talksy AI**, your project guide at **RVITians**. Tell me a little about your business or what you're hoping to build, and we'll shape your **Project Request** together on the left.\n\nPick a starting direction below — or just say hello in your own words.",
+      "Hi! I'm **Talksy AI**, your project guide at **RVITians**. What are you hoping to build today?\n\nPick a starting direction below — or just say hello in your own words.",
     timestamp: new Date().toISOString(),
     choices: INITIAL_GUIDED_CHOICES,
   };
@@ -162,7 +168,30 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
+export function ChatBoardPage({ onNavigate, onBack, theme, onToggleTheme }: ChatBoardPageProps) {
+  const [localTheme, setLocalTheme] = useState<'light' | 'dark'>(() => {
+    if (theme) return theme;
+    try {
+      return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+    } catch {
+      return 'dark';
+    }
+  });
+  const activeTheme = theme ?? localTheme;
+  function handleToggleChatTheme() {
+    if (onToggleTheme) {
+      onToggleTheme();
+      return;
+    }
+    const nextTheme = activeTheme === 'dark' ? 'light' : 'dark';
+    setLocalTheme(nextTheme);
+    try {
+      document.documentElement.classList.toggle('dark', nextTheme === 'dark');
+      window.localStorage.setItem('rvitians_theme', nextTheme);
+    } catch {
+      // ignore
+    }
+  }
   const [activeTab, setActiveTab] = useState<'scope' | 'track'>('scope');
   const [mobilePane, setMobilePane] = useState<'chat' | 'builder'>('chat');
   const [draft, setDraft] = useState<ScopedProjectDraft>(EMPTY_PROJECT_DRAFT);
@@ -193,16 +222,16 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
   // Modals
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [receiptModalOpen, setReceiptModalOpen] = useState(false);
-  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [copiedTrackingId, setCopiedTrackingId] = useState(false);
 
-  function copyMessage(id: string, text: string) {
-    navigator.clipboard
-      .writeText(text)
-      .then(() => {
-        setCopiedMsgId(id);
-        window.setTimeout(() => setCopiedMsgId(null), 2000);
-      })
-      .catch(() => {});
+  async function copyTrackingId(refId: string) {
+    try {
+      await navigator.clipboard.writeText(refId);
+      setCopiedTrackingId(true);
+      window.setTimeout(() => setCopiedTrackingId(false), 2200);
+    } catch {
+      setCopiedTrackingId(false);
+    }
   }
 
   // Attachments, Composer & Voice Input
@@ -234,10 +263,6 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
         if (data.availabilityMode === 'maintenance' || data.isEnabled === false) {
           setTalksyStatusNotice(
             data.statusMessage || 'Talksy AI is currently in maintenance mode. Please use the Contact form.',
-          );
-        } else if (data.configured === false) {
-          setTalksyStatusNotice(
-            'External LLM provider is not configured (set GEMINI_API_KEY or OPENROUTER_API_KEY in php/.env). Guided structured project scoping remains active.',
           );
         }
       })
@@ -577,9 +602,12 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
         );
       }
 
-      // Attach interactive Matched Service Card only during scoping (never during lead capture or submission)
+      // Attach interactive Matched Service Card only during active project_scoping / quotation (never in advisory/greeting/lead capture)
+      const nextMode = nextDraft.discoveryState?.conversationMode || (nextStage === 'GREETING' ? 'greeting' : 'project_scoping');
+      const isAdvisoryOrGreeting = nextMode === 'advisory' || nextMode === 'greeting' || nextMode === 'support';
       const hasServiceNow = Boolean(nextDraft.projectType || nextDraft.projectGoal);
       const serviceNewlyMatched =
+        !isAdvisoryOrGreeting &&
         !nextInLeadFlow &&
         hasServiceNow &&
         (!hadServiceBefore || nextDraft.recommendedService !== prevDraftSnapshot.recommendedService);
@@ -587,8 +615,9 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
         ? findServiceOptionByTitle(nextDraft.recommendedService)
         : undefined;
 
-      // Offer interactive Step 1 audience choices only when explicitly unsure or asking for service help
+      // Offer interactive Step 1 audience choices only when explicitly unsure in scoping mode (never in advisory mode)
       const stillUnsure =
+        !isAdvisoryOrGreeting &&
         !hasServiceNow &&
         /\b(not sure|don't know|dont know|help me|services|which service|guide me)\b/i.test(clean);
 
@@ -816,6 +845,11 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
         },
       }));
       setReceiptModalOpen(true);
+      try {
+        downloadReceiptHtml(data.record, data.sessionToken || '', 1);
+      } catch {
+        // ignore download block in headless/restricted environments
+      }
       const isTe = currentDraft.discoveryState?.preferredLanguage === 'te';
       setMessages((prev) => [
         ...prev,
@@ -823,8 +857,8 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
           id: `ai-submit-ok-${Date.now()}`,
           role: 'assistant',
           content: isTe
-            ? `మీ ప్రాజెక్ట్ ఎంక్వైరీ విజయవంతంగా సమర్పించబడింది అండి! మీ అధికారిక Reference ID **${data.referenceId}** — మా RVITians ఇంజనీరింగ్ బృందం త్వరలో మిమ్మల్ని సంప్రదిస్తుంది.`
-            : `Your project enquiry has been submitted to RVITians! Your Reference ID is **${data.referenceId}**, and our team will review it shortly. You can open your receipt or track updates anytime in **Track Request**.`,
+            ? `మీ ప్రాజెక్ట్ ఎంక్వైరీ విజయవంతంగా సమర్పించబడింది అండి! మీ అధికారిక Tracking ID **${data.referenceId}** — దీనితో మీరు **Track Request** లో మీ ప్రాజెక్ట్ స్టేటస్‌ను ఎప్పుడైనా ట్రాక్ చేయవచ్చు. మీ రసీదు ఆటోమేటిక్‌గా డౌన్‌లోడ్ చేయబడింది మరియు స్క్రీన్‌పై చూపబడింది. **మా RVITians బృందం కొన్ని నిమిషాల్లోనే మిమ్మల్ని సంప్రదిస్తుంది!**`
+            : `Your project enquiry is confirmed! Your Tracking ID is **${data.referenceId}** — use this ID anytime in **Track Request** to track your live project status.\n\nYour official receipt has been downloaded automatically and is displayed on screen. **Our RVITians team will get in contact with you within a few minutes!**`,
           timestamp: new Date().toISOString(),
         },
       ]);
@@ -913,7 +947,7 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
   const stepServiceDone = serviceMatched;
   const stepGoalDone = draft.projectGoal.trim().length >= 8;
   const stepNameDone = Boolean(draft.clientName.trim());
-  const stepContactDone = Boolean(draft.email.trim() || draft.phone.trim());
+  const stepContactDone = Boolean(draft.email.trim() && draft.phone.trim());
   const readinessSteps = [
     {
       key: 'service',
@@ -960,9 +994,9 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
         : "Let's shape your idea together — updates live as we chat";
 
   return (
-    <div className="bg-gradient-to-br from-[#F2F7FF] via-[#F7FAFF] to-[#E8F1FF] dark:from-[#040814] dark:via-[#060D1E] dark:to-[#08132B] h-full flex flex-col overflow-hidden">
+    <div className="bg-[radial-gradient(ellipse_at_top_left,_#DBEAFE_0%,_#EEF2FF_42%,_#E0F2FE_78%,_#F0F9FF_100%)] dark:bg-none dark:bg-gradient-to-br dark:from-[#040814] dark:via-[#060D1E] dark:to-[#08132B] h-full flex flex-col overflow-hidden transition-colors duration-300">
       {/* Full-Width Top Bar */}
-      <section className="no-print shrink-0 border-b border-blue-100/90 dark:border-slate-800/90 bg-white/85 dark:bg-[#070D1D]/90 backdrop-blur-md py-2.5 px-4 sm:px-6">
+      <section className="no-print shrink-0 border-b border-blue-200/80 dark:border-slate-800/90 bg-white/90 dark:bg-[#070D1D]/90 backdrop-blur-md py-2.5 px-4 sm:px-6 shadow-[0_2px_16px_-6px_rgba(37,99,235,0.12)] dark:shadow-none">
         <div className="max-w-[1600px] mx-auto w-full flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <a
@@ -1007,6 +1041,26 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleToggleChatTheme}
+              aria-label={activeTheme === 'dark' ? 'Switch to Bright Mode' : 'Switch to Dark Mode'}
+              title={activeTheme === 'dark' ? 'Switch to Bright Mode' : 'Switch to Dark Mode'}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-blue-200 dark:border-slate-700 bg-blue-50/80 dark:bg-slate-900 text-xs font-semibold text-blue-800 dark:text-slate-200 hover:bg-blue-100 dark:hover:bg-slate-800 shadow-2xs transition-colors"
+            >
+              {activeTheme === 'dark' ? (
+                <>
+                  <Sun className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                  <span className="hidden sm:inline">Bright</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
+                  <span className="hidden sm:inline">Dark</span>
+                </>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={handleResetConsultation}
@@ -1094,35 +1148,35 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
           </div>
 
           <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[355px_1fr] xl:grid-cols-[375px_1fr] gap-0 w-full items-stretch overflow-hidden">
-            {/* LEFT PANE: Midnight-Navy Project Request Card (Fits Viewport Without Scroll) */}
+            {/* LEFT PANE: Adaptive Bright / Midnight-Navy Project Request Card */}
             <aside
               aria-label="Project Request Builder"
               className={`${
                 mobilePane === 'builder' ? 'flex' : 'hidden lg:flex'
-              } flex-col h-full min-h-0 bg-gradient-to-b from-[#0D1E42] via-[#0B1836] to-[#081229] text-white lg:border-r border-[#1E3566]/80 overflow-hidden`}
+              } flex-col h-full min-h-0 bg-gradient-to-b from-white via-[#F5F8FF] to-[#EEF4FF] dark:from-[#0D1E42] dark:via-[#0B1836] dark:to-[#081229] text-slate-900 dark:text-white lg:border-r border-blue-200/80 dark:border-[#1E3566]/80 overflow-hidden transition-colors duration-300`}
             >
               {/* Sidebar Header + Interactive 4-Step Progress Bar */}
-              <div className="shrink-0 px-4 py-2.5 border-b border-[#1A2F5E]/80 bg-[#0E2046]/70 space-y-2">
+              <div className="shrink-0 px-4 py-2.5 border-b border-blue-200/80 dark:border-[#1A2F5E]/80 bg-white/90 dark:bg-[#0E2046]/70 space-y-2">
                 <div className="flex items-center justify-between gap-2.5">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
                       aria-hidden="true"
-                      className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-sky-400 text-white flex items-center justify-center shrink-0 shadow-[0_4px_14px_rgba(56,189,248,0.35)]"
+                      className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-sky-500 text-white flex items-center justify-center shrink-0 shadow-[0_4px_14px_rgba(37,99,235,0.28)]"
                     >
                       <FileText className="w-4 h-4" />
                     </span>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <h2 className="text-[13px] font-bold tracking-tight text-white">
+                        <h2 className="text-[13px] font-bold tracking-tight text-slate-900 dark:text-white">
                           Project Request
                         </h2>
                         {syncBadgeVisible && (
-                          <span className="text-[10px] font-semibold text-sky-300">
+                          <span className="text-[10px] font-semibold text-blue-600 dark:text-sky-300">
                             &middot; Updated live
                           </span>
                         )}
                       </div>
-                      <p className="text-[10.5px] text-sky-200/75 leading-tight truncate">
+                      <p className="text-[10.5px] text-slate-500 dark:text-sky-200/75 leading-tight truncate">
                         {briefSubtitle}
                       </p>
                     </div>
@@ -1130,10 +1184,10 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                   <span
                     className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider shrink-0 ${
                       builderStatus === 'Confirmed'
-                        ? 'bg-emerald-950/70 text-emerald-300 border-emerald-400/40'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-400/40'
                         : builderStatus === 'Ready'
-                          ? 'bg-sky-950/70 text-sky-300 border-sky-400/40'
-                          : 'bg-[#12244A] text-amber-300 border-amber-400/35'
+                          ? 'bg-sky-50 text-sky-700 border-sky-300 dark:bg-sky-950/70 dark:text-sky-300 dark:border-sky-400/40'
+                          : 'bg-amber-50 text-amber-700 border-amber-300 dark:bg-[#12244A] dark:text-amber-300 dark:border-amber-400/35'
                     }`}
                     data-testid="request-status-badge"
                   >
@@ -1141,10 +1195,10 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                       aria-hidden="true"
                       className={`w-1.5 h-1.5 rounded-full ${
                         builderStatus === 'Confirmed'
-                          ? 'bg-emerald-400'
+                          ? 'bg-emerald-500 dark:bg-emerald-400'
                           : builderStatus === 'Ready'
-                            ? 'bg-sky-400'
-                            : 'bg-amber-400'
+                            ? 'bg-sky-500 dark:bg-sky-400'
+                            : 'bg-amber-500 dark:bg-amber-400'
                       }`}
                     />
                     {builderStatus}
@@ -1165,22 +1219,22 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                         className={`h-1 rounded-full transition-colors ${
                           step.done
                             ? isBriefReadyToSubmit
-                              ? 'bg-emerald-400'
-                              : 'bg-sky-400'
-                            : 'bg-[#192D5A] group-hover:bg-[#24407A]'
+                              ? 'bg-emerald-500 dark:bg-emerald-400'
+                              : 'bg-blue-600 dark:bg-sky-400'
+                            : 'bg-slate-200 group-hover:bg-blue-200 dark:bg-[#192D5A] dark:group-hover:bg-[#24407A]'
                         }`}
                       />
                       <span
                         className={`mt-1 flex items-center gap-1 text-[10px] font-semibold transition-colors ${
                           step.done
-                            ? 'text-white'
-                            : 'text-slate-400 group-hover:text-sky-300'
+                            ? 'text-slate-900 dark:text-white'
+                            : 'text-slate-500 group-hover:text-blue-600 dark:text-slate-400 dark:group-hover:text-sky-300'
                         }`}
                       >
                         {step.done && (
                           <Check
                             className={`w-2.5 h-2.5 shrink-0 ${
-                              isBriefReadyToSubmit ? 'text-emerald-400' : 'text-sky-400'
+                              isBriefReadyToSubmit ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600 dark:text-sky-400'
                             }`}
                           />
                         )}
@@ -1192,18 +1246,18 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
               </div>
 
               {/* Compact Specification Sections (Fit Without Scroll) */}
-              <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#1A2F5E]/80">
+              <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-blue-100/90 dark:divide-[#1A2F5E]/80">
                 {/* 01. About You (Click-to-Edit Inline) */}
                 <div className={`px-4 py-2.5 space-y-1.5 ${syncedSections.client ? 'brief-sync-flash' : ''}`}>
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-white">
-                      <User className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-900 dark:text-white">
+                      <User className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 shrink-0" aria-hidden="true" />
                       <span>About You</span>
                     </span>
                     <button
                       type="button"
                       onClick={() => setEditModalOpen(true)}
-                      className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-sky-300 hover:text-sky-200 hover:underline"
+                      className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-blue-600 hover:text-blue-700 dark:text-sky-300 dark:hover:text-sky-200 hover:underline"
                     >
                       <span>Edit all</span>
                       <Pencil className="w-2.5 h-2.5" aria-hidden="true" />
@@ -1222,7 +1276,7 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                       const value = draft[item.field];
                       return (
                         <div key={item.field} className="min-w-0">
-                          <span className="text-slate-400 block text-[10px] font-medium leading-tight">
+                          <span className="text-slate-500 dark:text-slate-400 block text-[10px] font-medium leading-tight">
                             {item.label}
                           </span>
                           {isEditing ? (
@@ -1241,17 +1295,17 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                                 }
                               }}
                               placeholder={item.placeholder}
-                              className="mt-0.5 w-full rounded-md border border-sky-400 bg-[#102249] px-1.5 py-0.5 text-[11px] font-medium text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-sky-400/50"
+                              className="mt-0.5 w-full rounded-md border border-blue-400 dark:border-sky-400 bg-white dark:bg-[#102249] px-1.5 py-0.5 text-[11px] font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500/40 dark:focus:ring-sky-400/50"
                             />
                           ) : (
                             <button
                               type="button"
                               onClick={() => startInlineEdit(item.field)}
-                              className="group w-full flex items-center justify-between gap-1 rounded-md px-1 py-0.5 -mx-1 text-left hover:bg-white/5 transition-colors"
+                              className="group w-full flex items-center justify-between gap-1 rounded-md px-1 py-0.5 -mx-1 text-left hover:bg-blue-50 dark:hover:bg-white/5 transition-colors"
                             >
                               <span
                                 className={`block truncate ${
-                                  value ? 'font-semibold text-white' : 'text-slate-400'
+                                  value ? 'font-semibold text-slate-900 dark:text-white' : 'text-slate-400'
                                 } ${item.field === 'phone' ? 'tabular-nums' : ''}`}
                                 data-testid={item.testId}
                               >
@@ -1272,21 +1326,21 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                 {/* 02. Your Project Vision (Interactive Service Picker + Inline Goal Edit) */}
                 <div className={`px-4 py-2.5 space-y-1.5 ${syncedSections.scope ? 'brief-sync-flash' : ''}`}>
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-white">
-                      <Lightbulb className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-900 dark:text-white">
+                      <Lightbulb className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" aria-hidden="true" />
                       <span>Your Project Vision</span>
                     </span>
                     {!isInLeadFlow ? (
                       <button
                         type="button"
                         onClick={() => setServicePickerOpen((v) => !v)}
-                        className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-sky-300 hover:text-sky-200 hover:underline"
+                        className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-blue-600 hover:text-blue-700 dark:text-sky-300 dark:hover:text-sky-200 hover:underline"
                       >
                         <span>{servicePickerOpen ? 'Close' : serviceMatched ? 'Change' : 'Browse'}</span>
                         {!servicePickerOpen && <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />}
                       </button>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
                         <Lock className="w-2.5 h-2.5" aria-hidden="true" />
                         <span>Locked</span>
                       </span>
@@ -1296,10 +1350,10 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                   <div className="space-y-1.5 text-[11px]">
                     {draft.projectTitle && (
                       <div>
-                        <span className="text-slate-400 text-[10px] font-medium block leading-tight">
+                        <span className="text-slate-500 dark:text-slate-400 text-[10px] font-medium block leading-tight">
                           Project Name
                         </span>
-                        <span className="font-bold text-white block truncate">
+                        <span className="font-bold text-slate-900 dark:text-white block truncate">
                           {draft.projectTitle}
                         </span>
                       </div>
@@ -1307,7 +1361,7 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
 
                     {/* Interactive Service Selector */}
                     <div>
-                      <span className="text-slate-400 text-[10px] font-medium block leading-tight">
+                      <span className="text-slate-500 dark:text-slate-400 text-[10px] font-medium block leading-tight">
                         Best-Fit RVITians Service
                       </span>
                       <button
@@ -1317,15 +1371,15 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                           if (!isInLeadFlow) setServicePickerOpen((v) => !v);
                         }}
                         aria-expanded={servicePickerOpen && !isInLeadFlow}
-                        className={`mt-1 w-full flex items-center justify-between gap-2 rounded-lg border border-[#243E75] bg-[#102249]/95 px-2.5 py-1.5 text-left transition-colors ${
-                          isInLeadFlow ? 'opacity-90 cursor-default' : 'hover:border-sky-400/70'
+                        className={`mt-1 w-full flex items-center justify-between gap-2 rounded-lg border border-blue-200 dark:border-[#243E75] bg-white dark:bg-[#102249]/95 px-2.5 py-1.5 text-left transition-colors ${
+                          isInLeadFlow ? 'opacity-90 cursor-default' : 'hover:border-blue-400 dark:hover:border-sky-400/70'
                         }`}
                       >
                         <span className="flex items-center gap-1.5 min-w-0">
-                          <Sparkles className="w-3 h-3 text-sky-400 shrink-0" aria-hidden="true" />
+                          <Sparkles className="w-3 h-3 text-blue-600 dark:text-sky-400 shrink-0" aria-hidden="true" />
                           <span
                             className={`truncate ${
-                              serviceMatched ? 'font-bold text-sky-300' : 'text-slate-300'
+                              serviceMatched ? 'font-bold text-blue-700 dark:text-sky-300' : 'text-slate-500 dark:text-slate-300'
                             }`}
                             data-testid="brief-project-type"
                           >
@@ -1343,7 +1397,7 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                       </button>
 
                       {servicePickerOpen && !isInLeadFlow && (
-                        <div className="mt-1 max-h-44 overflow-y-auto rounded-lg border border-[#243E75] bg-[#0B1836] divide-y divide-[#1A2F5E] shadow-xl">
+                        <div className="mt-1 max-h-44 overflow-y-auto rounded-lg border border-blue-200 dark:border-[#243E75] bg-white dark:bg-[#0B1836] divide-y divide-blue-100 dark:divide-[#1A2F5E] shadow-xl">
                           {RVIT_SERVICE_OPTIONS.map((opt) => {
                             const selected = serviceMatched && draft.recommendedService === opt.title;
                             return (
@@ -1352,20 +1406,20 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                                 type="button"
                                 onClick={() => handleSelectServiceDirectly(opt)}
                                 className={`w-full text-left px-2.5 py-1.5 transition-colors ${
-                                  selected ? 'bg-blue-600/25' : 'hover:bg-white/5'
+                                  selected ? 'bg-blue-50 dark:bg-blue-600/25' : 'hover:bg-slate-50 dark:hover:bg-white/5'
                                 }`}
                               >
                                 <div className="flex items-center justify-between gap-2">
                                   <span
                                     className={`text-[11px] font-semibold ${
-                                      selected ? 'text-sky-300' : 'text-white'
+                                      selected ? 'text-blue-700 dark:text-sky-300' : 'text-slate-900 dark:text-white'
                                     }`}
                                   >
                                     {opt.title}
                                   </span>
-                                  {selected && <Check className="w-3 h-3 text-sky-400 shrink-0" />}
+                                  {selected && <Check className="w-3 h-3 text-blue-600 dark:text-sky-400 shrink-0" />}
                                 </div>
-                                <p className="text-[10px] text-slate-400 leading-snug mt-0.5">
+                                <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
                                   {opt.shortDesc}
                                 </p>
                               </button>
@@ -1377,7 +1431,7 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
 
                     {/* Inline Editable Project Goal */}
                     <div>
-                      <span className="text-slate-400 text-[10px] font-medium block leading-tight">
+                      <span className="text-slate-500 dark:text-slate-400 text-[10px] font-medium block leading-tight">
                         What You&apos;re Building
                       </span>
                       {editingField === 'projectGoal' ? (
@@ -1396,17 +1450,17 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                             }
                           }}
                           placeholder="Tell us in your own words what you'd love to build..."
-                          className="mt-1 w-full rounded-lg border border-sky-400 bg-[#102249] px-2 py-1.5 text-[11px] text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-sky-400/50 resize-none"
+                          className="mt-1 w-full rounded-lg border border-blue-400 dark:border-sky-400 bg-white dark:bg-[#102249] px-2 py-1.5 text-[11px] text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500/40 dark:focus:ring-sky-400/50 resize-none"
                         />
                       ) : (
                         <button
                           type="button"
                           onClick={() => startInlineEdit('projectGoal')}
-                          className="group mt-1 w-full rounded-lg border border-[#1E3566]/70 bg-[#0F2044]/60 hover:border-sky-400/50 px-2.5 py-1.5 text-left transition-colors flex items-start justify-between gap-2"
+                          className="group mt-1 w-full rounded-lg border border-blue-200/80 dark:border-[#1E3566]/70 bg-white/90 dark:bg-[#0F2044]/60 hover:border-blue-400 dark:hover:border-sky-400/50 px-2.5 py-1.5 text-left transition-colors flex items-start justify-between gap-2"
                         >
                           <p
                             className={`leading-snug line-clamp-2 ${
-                              draft.projectGoal ? 'text-white font-medium' : 'text-slate-300/80'
+                              draft.projectGoal ? 'text-slate-900 dark:text-white font-medium' : 'text-slate-400 dark:text-slate-300/80'
                             }`}
                             data-testid="brief-project-goal"
                           >
@@ -1414,7 +1468,7 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                               "Share what you're imagining with Talksy AI — or tap here to tell in your own words."}
                           </p>
                           <Pencil
-                            className="w-3 h-3 text-sky-400/75 group-hover:text-sky-300 shrink-0 mt-0.5"
+                            className="w-3 h-3 text-blue-500/75 dark:text-sky-400/75 group-hover:text-blue-600 dark:group-hover:text-sky-300 shrink-0 mt-0.5"
                             aria-hidden="true"
                           />
                         </button>
@@ -1426,11 +1480,11 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                 {/* 03. Key Features List */}
                 <div className={`px-4 py-2.5 space-y-1.5 ${syncedSections.requirements ? 'brief-sync-flash' : ''}`}>
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-white">
-                      <LayoutGrid className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-900 dark:text-white">
+                      <LayoutGrid className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 shrink-0" aria-hidden="true" />
                       <span>Key Features</span>
                     </span>
-                    <span className="font-mono text-[10.5px] font-semibold text-sky-300/80 tabular-nums">
+                    <span className="font-mono text-[10.5px] font-semibold text-blue-600 dark:text-sky-300/80 tabular-nums">
                       {draft.features.length}
                     </span>
                   </div>
@@ -1440,17 +1494,17 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                       {draft.features.map((feat) => (
                         <li
                           key={feat}
-                          className="flex items-center justify-between gap-2 rounded-lg bg-[#102249]/90 border border-[#243E75] px-2 py-1 text-[11px] text-slate-100"
+                          className="flex items-center justify-between gap-2 rounded-lg bg-white dark:bg-[#102249]/90 border border-blue-200/80 dark:border-[#243E75] px-2 py-1 text-[11px] text-slate-800 dark:text-slate-100"
                         >
                           <span className="flex items-center gap-1.5 min-w-0">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
+                            <CheckCircle2 className="w-3 h-3 text-emerald-500 dark:text-emerald-400 shrink-0" aria-hidden="true" />
                             <span className="truncate">{feat}</span>
                           </span>
                           <button
                             type="button"
                             onClick={() => handleRemoveFeature(feat)}
                             aria-label={`Remove ${feat}`}
-                            className="text-slate-400 hover:text-rose-400 shrink-0"
+                            className="text-slate-400 hover:text-rose-500 dark:hover:text-rose-400 shrink-0"
                           >
                             <X className="w-3 h-3" aria-hidden="true" />
                           </button>
@@ -1458,7 +1512,7 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-[11px] text-slate-300/80 leading-snug">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-300/80 leading-snug">
                       Anything you mention in chat will show up here — or jot a must-have below.
                     </p>
                   )}
@@ -1476,7 +1530,7 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                       }}
                       aria-label="Add a feature you'd like"
                       placeholder="Add a feature you'd like..."
-                      className="flex-1 rounded-lg border border-[#243E75] bg-[#102249] text-white placeholder:text-slate-400 px-2.5 py-1.5 text-[11px] focus:outline-none focus:ring-1 focus:ring-sky-400/50"
+                      className="flex-1 rounded-lg border border-blue-200 dark:border-[#243E75] bg-white dark:bg-[#102249] text-slate-900 dark:text-white placeholder:text-slate-400 px-2.5 py-1.5 text-[11px] focus:outline-none focus:ring-1 focus:ring-blue-500/40 dark:focus:ring-sky-400/50"
                     />
                     <button
                       type="button"
@@ -1497,7 +1551,7 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                   draft.budgetRange ||
                   serviceMatched) && (
                   <div className="px-4 py-2.5 space-y-1.5 text-[11px]">
-                    <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-300 block">
+                    <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-300 block">
                       Timeline, Budget &amp; Files
                     </span>
                     <div className="grid grid-cols-2 gap-2">
@@ -1511,7 +1565,7 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                         const val = draft[item.field];
                         return (
                           <div key={item.field} className="min-w-0">
-                            <span className="text-slate-400 block text-[10px] font-medium leading-tight">
+                            <span className="text-slate-500 dark:text-slate-400 block text-[10px] font-medium leading-tight">
                               {item.label}
                             </span>
                             {isEditing ? (
@@ -1530,17 +1584,17 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                                   }
                                 }}
                                 placeholder={item.placeholder}
-                                className="mt-0.5 w-full rounded-md border border-sky-400 bg-[#102249] px-1.5 py-0.5 text-[11px] text-white focus:outline-none"
+                                className="mt-0.5 w-full rounded-md border border-blue-400 dark:border-sky-400 bg-white dark:bg-[#102249] px-1.5 py-0.5 text-[11px] text-slate-900 dark:text-white focus:outline-none"
                               />
                             ) : (
                               <button
                                 type="button"
                                 onClick={() => startInlineEdit(item.field)}
-                                className="group w-full flex items-center justify-between gap-1 rounded-md px-1 py-0.5 -mx-1 text-left hover:bg-white/5 transition-colors"
+                                className="group w-full flex items-center justify-between gap-1 rounded-md px-1 py-0.5 -mx-1 text-left hover:bg-blue-50 dark:hover:bg-white/5 transition-colors"
                               >
                                 <span
                                   className={`truncate tabular-nums ${
-                                    val ? 'font-semibold text-white' : 'text-slate-400'
+                                    val ? 'font-semibold text-slate-900 dark:text-white' : 'text-slate-400'
                                   }`}
                                 >
                                   {val || item.emptyText}
@@ -1557,8 +1611,8 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                     </div>
 
                     {draft.additionalRequirements && (
-                      <p className="text-slate-300 leading-snug">
-                        <strong className="text-white">Notes:</strong>{' '}
+                      <p className="text-slate-600 dark:text-slate-300 leading-snug">
+                        <strong className="text-slate-900 dark:text-white">Notes:</strong>{' '}
                         {draft.additionalRequirements}
                       </p>
                     )}
@@ -1568,15 +1622,15 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                         {draft.attachments.map((att) => (
                           <span
                             key={att.name}
-                            className="inline-flex items-center gap-1 rounded-md border border-[#243E75] bg-[#102249] px-1.5 py-0.5 text-[10px] text-slate-200"
+                            className="inline-flex items-center gap-1 rounded-md border border-blue-200 dark:border-[#243E75] bg-white dark:bg-[#102249] px-1.5 py-0.5 text-[10px] text-slate-700 dark:text-slate-200"
                           >
-                            <Paperclip className="w-2.5 h-2.5 text-sky-400 shrink-0" aria-hidden="true" />
+                            <Paperclip className="w-2.5 h-2.5 text-blue-600 dark:text-sky-400 shrink-0" aria-hidden="true" />
                             <span className="truncate max-w-[120px]">{att.name}</span>
                             <button
                               type="button"
                               onClick={() => handleRemoveAttachment(att.name)}
                               aria-label={`Remove ${att.name}`}
-                              className="text-slate-400 hover:text-rose-400 shrink-0"
+                              className="text-slate-400 hover:text-rose-500 dark:hover:text-rose-400 shrink-0"
                             >
                               <X className="w-2.5 h-2.5" aria-hidden="true" />
                             </button>
@@ -1588,13 +1642,13 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                 )}
 
                 {submitGlobalError && (
-                  <div className="px-4 py-2 bg-rose-950/60 text-[11px] text-rose-200">
+                  <div className="px-4 py-2 bg-rose-50 dark:bg-rose-950/60 text-[11px] text-rose-700 dark:text-rose-200">
                     {submitGlobalError}
                   </div>
                 )}
 
                 {Object.keys(submitErrors).length > 0 && (
-                  <div className="px-4 py-2 bg-rose-950/60 text-[11px] text-rose-200 space-y-0.5">
+                  <div className="px-4 py-2 bg-rose-50 dark:bg-rose-950/60 text-[11px] text-rose-700 dark:text-rose-200 space-y-0.5">
                     {Object.values(submitErrors).map((err) => (
                       <p key={err}>{err}</p>
                     ))}
@@ -1602,13 +1656,13 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                 )}
               </div>
 
-              {/* Anchored Midnight Action Footer */}
-              <div className="shrink-0 px-4 py-2.5 border-t border-[#1A2F5E]/80 bg-[#09142C]/95 space-y-1.5">
+              {/* Anchored Action Footer */}
+              <div className="shrink-0 px-4 py-2.5 border-t border-blue-200/80 dark:border-[#1A2F5E]/80 bg-white/95 dark:bg-[#09142C]/95 space-y-1.5">
                 <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={() => setEditModalOpen(true)}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg border border-[#2A457E] bg-[#0F2147] hover:bg-[#162C5C] text-[11px] font-semibold text-white transition-colors"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg border border-blue-200 dark:border-[#2A457E] bg-blue-50/80 dark:bg-[#0F2147] hover:bg-blue-100 dark:hover:bg-[#162C5C] text-[11px] font-semibold text-blue-900 dark:text-white transition-colors"
                   >
                     <Pencil className="w-3 h-3" aria-hidden="true" />
                     <span>Edit Request</span>
@@ -1618,7 +1672,7 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                     <button
                       type="button"
                       onClick={() => setReceiptModalOpen(true)}
-                      className="inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg border border-emerald-500/60 bg-emerald-950/50 text-emerald-300 text-[11px] font-semibold hover:bg-emerald-900/50 transition-colors"
+                      className="inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg border border-emerald-400/70 dark:border-emerald-500/60 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors"
                     >
                       <Receipt className="w-3 h-3" aria-hidden="true" />
                       <span>Receipt</span>
@@ -1630,7 +1684,7 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                   type="button"
                   disabled={submitting}
                   onClick={() => void submitProjectRequest(draft)}
-                  className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-gradient-to-r from-blue-600 via-blue-500 to-sky-500 hover:brightness-110 text-white text-xs font-bold tracking-wide disabled:opacity-60 transition-all shadow-[0_8px_22px_-8px_rgba(37,99,235,0.7)]"
+                  className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-gradient-to-r from-blue-600 via-blue-500 to-sky-500 hover:brightness-110 text-white text-xs font-bold tracking-wide disabled:opacity-60 transition-all shadow-[0_8px_22px_-8px_rgba(37,99,235,0.55)] dark:shadow-[0_8px_22px_-8px_rgba(37,99,235,0.7)]"
                 >
                   <Send className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{submitting ? 'Sending to RVITians...' : 'Confirm & Send to RVITians'}</span>
@@ -1693,12 +1747,12 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                             {/* Right-edge 3D Talksy AI Mascot Illustration */}
                             <div
                               aria-hidden="true"
-                              className="hidden sm:block absolute inset-y-0 right-0 w-[210px] md:w-[260px] pointer-events-none select-none"
+                              className="hidden sm:block absolute inset-y-0 right-0 w-[210px] md:w-[260px] pointer-events-none select-none overflow-hidden"
                             >
                               <img
                                 src={talksyWelcomeBotImg}
                                 alt=""
-                                className="h-full w-full object-cover object-center [mask-image:linear-gradient(to_right,transparent_0%,black_32%,black_100%)] dark:opacity-85"
+                                className="talksy-bot-float h-full w-full object-cover object-center [mask-image:linear-gradient(to_right,transparent_0%,black_32%,black_100%)] dark:opacity-85"
                               />
                               <div className="hidden dark:block absolute inset-0 bg-gradient-to-r from-[#101F42] via-[#101F42]/35 to-transparent" />
                             </div>
@@ -1812,26 +1866,6 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                                   </div>
                                 </div>
                               )}
-
-                              <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-end gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => copyMessage(turn.id, turn.content)}
-                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-blue-600 dark:hover:text-sky-400 transition-colors"
-                                >
-                                  {copiedMsgId === turn.id ? (
-                                    <>
-                                      <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                                      <span className="text-emerald-600 dark:text-emerald-400">Copied</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Copy className="w-3 h-3" />
-                                      <span>Copy</span>
-                                    </>
-                                  )}
-                                </button>
-                              </div>
                             </div>
                           </>
                         )}
@@ -1969,30 +2003,97 @@ export function ChatBoardPage({ onNavigate, onBack }: ChatBoardPageProps) {
                   )}
 
                   {confirmedRecord && (
-                    <div className="chat-msg-enter rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/35 p-4 flex flex-wrap items-center justify-between gap-3">
-                      <div className="space-y-0.5 text-xs">
-                        <p className="font-bold text-emerald-900 dark:text-emerald-200">
-                          Project Request Logged: <span className="font-mono">{confirmedRecord.referenceId}</span>
-                        </p>
-                        <p className="text-emerald-700 dark:text-emerald-300">
-                          Your official intake receipt and live status tracker are ready.
-                        </p>
+                    <div className="chat-msg-enter rounded-2xl border border-emerald-300/90 dark:border-emerald-700/80 bg-gradient-to-br from-emerald-50 via-white to-sky-50 dark:from-emerald-950/50 dark:via-[#0B162C] dark:to-sky-950/40 p-4 sm:p-5 shadow-[0_12px_32px_-12px_rgba(16,185,129,0.28)] space-y-3.5">
+                      {/* Live Team Contacting Banner */}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-2 rounded-full bg-emerald-600/15 dark:bg-emerald-500/20 border border-emerald-500/40 px-3 py-1 text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                          <span className="relative flex h-2 w-2" aria-hidden="true">
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75" />
+                            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                          </span>
+                          <BellRing className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>RVITians Team Notified — Contacting You Within a Few Minutes</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+                          <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Est. reply: ~2–5 mins</span>
+                        </span>
                       </div>
-                      <div className="flex items-center gap-2">
+
+                      {/* Tracking ID + Reminder */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200/80 dark:border-emerald-800/70 bg-white/80 dark:bg-[#070E1D]/80 px-3.5 py-2.5">
+                        <div className="space-y-0.5 text-xs">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider text-[10px]">
+                              Your Tracking ID:
+                            </span>
+                            <span className="font-mono text-sm font-extrabold text-blue-700 dark:text-sky-300 select-all">
+                              {confirmedRecord.referenceId}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                            Save this ID — use it anytime in <strong>Track Request</strong> to check your live project status.
+                          </p>
+                        </div>
                         <button
                           type="button"
-                          onClick={() => setReceiptModalOpen(true)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
+                          onClick={() => void copyTrackingId(confirmedRecord.referenceId)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 dark:border-sky-800 bg-blue-50 dark:bg-sky-950/60 text-blue-700 dark:text-sky-300 text-xs font-bold hover:bg-blue-100 dark:hover:bg-sky-900/60 transition-colors"
                         >
-                          <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Open Receipt</span>
+                          {copiedTrackingId ? (
+                            <>
+                              <ClipboardCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                              <span className="text-emerald-700 dark:text-emerald-300">Copied ID!</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Copy Tracking ID</span>
+                            </>
+                          )}
                         </button>
+                      </div>
+
+                      {/* Interactive 3-Step Live Progress Strip */}
+                      <div className="grid grid-cols-3 gap-2 text-[11px]">
+                        <div className="rounded-lg bg-emerald-600/10 dark:bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1.5 font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span className="truncate">1. Receipt Downloaded</span>
+                        </div>
+                        <div className="rounded-lg bg-blue-600/10 dark:bg-blue-500/15 border border-blue-500/30 px-2.5 py-1.5 font-semibold text-blue-800 dark:text-sky-300 flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 shrink-0 animate-pulse" aria-hidden="true" />
+                          <span className="truncate">2. Pod Reviewing Now</span>
+                        </div>
+                        <div className="rounded-lg bg-indigo-600/10 dark:bg-indigo-500/15 border border-indigo-500/30 px-2.5 py-1.5 font-semibold text-indigo-800 dark:text-indigo-300 flex items-center gap-1.5">
+                          <BellRing className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span className="truncate">3. Contact in Mins</span>
+                        </div>
+                      </div>
+
+                      {/* Quick Actions */}
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
                         <button
                           type="button"
                           onClick={() => setActiveTab('track')}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-700 text-emerald-800 dark:text-emerald-200 text-xs font-semibold"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:brightness-110 text-white text-xs font-bold shadow-sm transition-all"
                         >
-                          <span>Track Status</span>
+                          <span>Track Live Status</span>
+                          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setReceiptModalOpen(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors"
+                        >
+                          <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>View Receipt</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => downloadReceiptHtml(confirmedRecord, trackToken || '', 1)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-700/70 dark:border-emerald-600 text-emerald-800 dark:text-emerald-200 text-xs font-semibold hover:bg-emerald-100/60 dark:hover:bg-emerald-900/40 transition-colors"
+                        >
+                          <span>Download Receipt</span>
                         </button>
                       </div>
                     </div>

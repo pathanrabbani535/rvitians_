@@ -5,12 +5,15 @@ import type { AppRoute, SocialLinkItem } from '../types/rvitians';
 import { DEFAULT_SOCIAL_LINKS, getVisibleSocialLinks } from '../utils/rvitiansLogic';
 import { withBasePath } from '../utils/basePath';
 import { SocialBrandIcon } from './FloatingShareMenu';
+import { FooterSeasonalCollection, type SeasonalAtmosphereMode } from './SeasonalSnowfall';
 
 interface FooterProps {
   onNavigate: (route: AppRoute, options?: { focusId?: string }) => void;
+  seasonalActive?: boolean;
+  seasonMode?: SeasonalAtmosphereMode;
 }
 
-export function Footer({ onNavigate }: FooterProps) {
+export function Footer({ onNavigate, seasonalActive, seasonMode }: FooterProps) {
   const [socialLinks, setSocialLinks] = useState<SocialLinkItem[]>(() =>
     DEFAULT_SOCIAL_LINKS.map((item) => ({ ...item })),
   );
@@ -59,11 +62,12 @@ export function Footer({ onNavigate }: FooterProps) {
 
   return (
     <footer className="relative bg-slate-950 text-slate-300 border-t border-slate-800 py-16">
+      <FooterSeasonalCollection active={seasonalActive} mode={seasonMode} />
       <div
         aria-hidden="true"
         className="pointer-events-none absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-sky-500/45 to-transparent"
       />
-      <div className="max-w-7xl mx-auto px-6">
+      <div className="relative z-20 max-w-7xl mx-auto px-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10 pb-12 border-b border-slate-800">
           <div className="space-y-4">
             <a
@@ -182,6 +186,15 @@ export function Footer({ onNavigate }: FooterProps) {
               <li>
                 <a href="/solutions" onClick={(e) => go(e, '/solutions')} className="hover:text-white transition-colors">
                   Solutions Hub
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/buildx"
+                  onClick={(e) => go(e, '/buildx')}
+                  className="hover:text-white transition-colors text-amber-300/90 hover:text-amber-200"
+                >
+                  BuildX – Student Freelancing
                 </a>
               </li>
             </ul>

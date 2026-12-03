@@ -22,8 +22,8 @@ function rvit_empty_draft(): array
         'projectTitle'           => '',
         'projectType'            => '',
         'projectGoal'            => '',
-        'recommendedService'     => 'Custom Software Development',
-        'recommendedPlatform'    => 'RVITians OpsSuite',
+        'recommendedService'     => '',
+        'recommendedPlatform'    => '',
         'features'               => [],
         'additionalRequirements' => '',
         'attachments'            => [],
@@ -32,7 +32,10 @@ function rvit_empty_draft(): array
         'deploymentPreference'   => 'Cloud (AWS / Azure)',
         'discoveryState'         => [
             'stage'                 => 'GREETING',
+            'conversationMode'      => 'greeting',
             'intent'                => 'greeting',
+            'lastTopic'             => '',
+            'lastUserQuestion'      => '',
             'projectCategory'       => '',
             'categoryLocked'        => false,
             'projectPurpose'        => '',
@@ -45,6 +48,11 @@ function rvit_empty_draft(): array
             'summaryConfirmed'      => false,
             'askedForName'          => false,
             'leadStep'              => 'none',
+            'pendingEmailFix'       => '',
+            'phoneDeclined'         => false,
+            'orgStatus'             => 'unknown',
+            'phoneStatus'           => 'unknown',
+            'budgetStatus'          => 'unknown',
             'readyToConfirmEnquiry' => false,
             'submissionStatus'      => 'idle',
         ],
@@ -112,8 +120,8 @@ function rvit_sanitize_draft(array $raw): array
         'projectTitle'           => rvit_clean_text($raw['projectTitle'] ?? '', 120),
         'projectType'            => rvit_clean_text($raw['projectType'] ?? '', 120),
         'projectGoal'            => rvit_clean_text($raw['projectGoal'] ?? '', 1000),
-        'recommendedService'     => rvit_clean_text($raw['recommendedService'] ?? 'Custom Software Development', 120) ?: 'Custom Software Development',
-        'recommendedPlatform'    => rvit_clean_text($raw['recommendedPlatform'] ?? 'RVITians OpsSuite', 120) ?: 'RVITians OpsSuite',
+        'recommendedService'     => rvit_clean_text($raw['recommendedService'] ?? '', 120),
+        'recommendedPlatform'    => rvit_clean_text($raw['recommendedPlatform'] ?? '', 120),
         'features'               => $features,
         'additionalRequirements' => rvit_clean_text($raw['additionalRequirements'] ?? '', 600),
         'attachments'            => $attachments,
@@ -122,7 +130,10 @@ function rvit_sanitize_draft(array $raw): array
         'deploymentPreference'   => rvit_clean_text($raw['deploymentPreference'] ?? 'Cloud (AWS / Azure)', 120) ?: 'Cloud (AWS / Azure)',
         'discoveryState'         => [
             'stage'                 => $stage,
+            'conversationMode'      => in_array((string)($rawState['conversationMode'] ?? ''), ['greeting', 'advisory', 'project_scoping', 'quotation', 'support'], true) ? (string)$rawState['conversationMode'] : 'greeting',
             'intent'                => rvit_clean_text($rawState['intent'] ?? 'greeting', 60) ?: 'greeting',
+            'lastTopic'             => rvit_clean_text($rawState['lastTopic'] ?? '', 80),
+            'lastUserQuestion'      => rvit_clean_text($rawState['lastUserQuestion'] ?? '', 400),
             'projectCategory'       => rvit_clean_text($rawState['projectCategory'] ?? '', 60),
             'categoryLocked'        => !empty($rawState['categoryLocked']),
             'projectPurpose'        => rvit_clean_text($rawState['projectPurpose'] ?? '', 240),
@@ -135,6 +146,11 @@ function rvit_sanitize_draft(array $raw): array
             'summaryConfirmed'      => !empty($rawState['summaryConfirmed']),
             'askedForName'          => !empty($rawState['askedForName']),
             'leadStep'              => $leadStep,
+            'pendingEmailFix'       => rvit_clean_text($rawState['pendingEmailFix'] ?? '', 190),
+            'phoneDeclined'         => !empty($rawState['phoneDeclined']),
+            'orgStatus'             => rvit_clean_text($rawState['orgStatus'] ?? 'unknown', 30) ?: 'unknown',
+            'phoneStatus'           => rvit_clean_text($rawState['phoneStatus'] ?? 'unknown', 30) ?: 'unknown',
+            'budgetStatus'          => rvit_clean_text($rawState['budgetStatus'] ?? 'unknown', 30) ?: 'unknown',
             'readyToConfirmEnquiry' => !empty($rawState['readyToConfirmEnquiry']),
             'submissionStatus'      => rvit_clean_text($rawState['submissionStatus'] ?? 'idle', 30) ?: 'idle',
         ],
@@ -200,13 +216,17 @@ function rvit_detect_chat_language(string $msg): string
 
 function rvit_get_lead_capture_step(array $draft): string
 {
+    $state = is_array($draft['discoveryState'] ?? null) ? $draft['discoveryState'] : [];
+    $orgStatus = (string)($state['orgStatus'] ?? 'unknown');
+    $phoneDeclined = !empty($state['phoneDeclined']);
+
     if (trim((string)($draft['clientName'] ?? '')) === '') {
         return 'full_name';
     }
-    if (trim((string)($draft['organization'] ?? '')) === '') {
+    if (trim((string)($draft['organization'] ?? '')) === '' && !in_array($orgStatus, ['not_decided', 'not_applicable'], true)) {
         return 'business_name';
     }
-    if (trim((string)($draft['phone'] ?? '')) === '') {
+    if (trim((string)($draft['phone'] ?? '')) === '' && !$phoneDeclined) {
         return 'phone';
     }
     if (trim((string)($draft['email'] ?? '')) === '') {
@@ -253,6 +273,63 @@ function rvit_category_label_te(string $category, string $recommendedService): s
     return $recommendedService !== '' ? $recommendedService : 'కస్టమ్ సాఫ్ట్‌వేర్';
 }
 
+function rvit_advisory_topic_reply(string $topic, string $lang = 'en', string $telStyle = 'script', bool $simplified = false): string
+{
+    if ($topic === 'website_investment_risk') {
+        if ($lang === 'te') {
+            if ($telStyle === 'transliteration') {
+                return $simplified
+                    ? 'Kshaminchandi, saralanga cheppalante: website me vyaparaniki gurtinpu istundi, kani adi customers leda labham vastundani guarantee ivvadu. Ekkuva kharchu petti sales rakapothe nastam kalagavachu, kabatti chinnaga takkuva kharchu tho start cheyadam safe.'
+                    : 'Mee sandeham chala nyayamainadi andi. Website valla customers Google lo mimmalni kanukkovadam, mee products mariyu address chudadam sulabham avtundi — **kani website unte chalu customers leda profit vastundani guarantee ledu**. Demand, local marketing, mariyu service quality mukhyam. Anduke munduga chinnaga takkuva kharchu tho business website start cheyadam safe. Meeru em vyaparam naduputunnaru?';
+            }
+            return $simplified
+                ? 'క్షమించండి, సరళంగా చెప్పాలంటే: వెబ్‌సైట్ మీ షాప్ లేదా వ్యాపారానికి గుర్తింపు ఇస్తుంది, **కానీ కస్టమర్లు లేదా లాభం వస్తుందని హామీ ఇవ్వదు**. ఎక్కువ ఖర్చు పెట్టి తగినంత అమ్మకాలు రాకపోతే నష్టం కలగవచ్చు, కాబట్టి తక్కువ ఖర్చుతో చిన్నగా ప్రారంభించడం సురక్షితం.'
+                : 'మీ సందేహం చాలా సహజమైనది అండి. ఒక వెబ్‌సైట్ మీ వ్యాపారానికి నమ్మకం, Google లో గుర్తింపు మరియు కస్టమర్లు మిమ్మల్ని సులభంగా సంప్రదించే అవకాశం ఇస్తుంది — **కానీ కేవలం వెబ్‌సైట్ ఉన్నంత మాత్రాన కస్టమర్లు లేదా లాభం వస్తుందని హామీ లేదు**. డిమాండ్, స్థానిక మార్కెటింగ్ మరియు మీ సేవా నాణ్యత కూడా ముఖ్యం. అందుకే రిస్క్ తగ్గించుకోవడానికి ముందుగా తక్కువ ఖర్చుతో చిన్న బిజినెస్ వెబ్‌సైట్‌తో ప్రారంభించడం మంచిది. మీరు ఏ రకమైన వ్యాపారం నడుపుతున్నారు?';
+        }
+        if ($lang === 'hi') {
+            return $simplified
+                ? 'Maaf kijiye, seedhe shabdon mein: website se log aapka business dhundh sakte hain, **lekin yeh customers ya profit ki guarantee nahi deti**. Agar aap zyada kharch kar dein aur sales na aayein toh nuksan ho sakta hai — isliye chhote aur kam-kharch website se shuru karna safe hai.'
+                : 'Aapka sawaal bilkul sahi hai. Website se aapke business ki pehchan aur bharosa badhta hai aur log aasani se contact kar sakte hain — **lekin sirf website hone se customers ya profit ki guarantee nahi hoti**. Demand, local marketing aur competition bhi zaroori hote hain. Risk kam rakhne ke liye chhote, affordable website se shuru karna behtar hai. Aap kis tarah ka business chalate hain?';
+        }
+        return $simplified
+            ? "Sorry, let me put that more simply: a website helps people find your business, **but it doesn't guarantee customers or profit**. If you spend a lot up front and don't get enough sales or inquiries, you might not recover the cost — so starting small and low-cost is much safer."
+            : "That's a very fair question. A website helps customers find your business, check what you offer, and contact you — **but it does not guarantee customers, sales, or profit**. Results depend on demand, local visibility, competition, and marketing.\n\nTo avoid risking a loss, start with a simple, low-cost business website (or a free Google Business listing first) rather than spending on complex software. What kind of business do you run?";
+    }
+
+    if ($topic === 'grocery_shop_advice') {
+        if ($lang === 'te') {
+            return 'చిన్న గ్రోసరీ/కిరాణా షాప్ కోసం ఖరీదైన కస్టమ్ సాఫ్ట్‌వేర్ అవసరం లేదు అండి. మీ షాప్ పేరు, ముఖ్యమైన వస్తువులు, లొకేషన్ & సమయాలు, మరియు **WhatsApp / ఫోన్ ఆర్డర్ బటన్** ఉన్న ఒక సాధారణ తక్కువ-ఖర్చు వెబ్‌సైట్ (మరియు ఉచిత Google Maps లిస్టింగ్) సరిపోతుంది. దీనిపై మీకు ఇంకా ఏవైనా సందేహాలు ఉన్నాయా?';
+        }
+        return "For a small grocery shop, you don't need complex custom software or an expensive app. A **simple, low-cost business website** with your shop info, key product categories, store location & timings, and a **WhatsApp / phone contact button** (paired with a free Google Maps listing) is a practical starting point. Do you have any other questions, or would you like to discuss what that could look like?";
+    }
+
+    if ($topic === 'budget_concern') {
+        if ($lang === 'te') {
+            return 'మీ బడ్జెట్ పరిస్థితిని అర్థం చేసుకున్నాము అండి. తక్కువ ఖర్చుతో ప్రారంభించడానికి, కేవలం మీ వ్యాపార వివరాలు మరియు WhatsApp/ఫోన్ సంప్రదింపుతో ఒక సాధారణ 1-పేజీ వెబ్‌సైట్‌తో మొదలుపెట్టడం సురక్షితం.';
+        }
+        return "With a limited budget, the safest approach is starting with a **lean, essentials-only business website** (business info, key offerings, location, and WhatsApp/call button) or even a free Google Business Profile first, then adding more only if your business sees demand.";
+    }
+
+    if ($topic === 'pricing') {
+        if ($lang === 'te') {
+            return 'ఖర్చు అనేది మీ వెబ్‌సైట్ పరిధి మరియు ఫీచర్ల పై ఆధారపడి ఉంటుంది అండి. మేము మీ అవసరాలు స్పష్టమైన తర్వాత మైల్‌స్టోన్ అంచనా ఇస్తాము.';
+        }
+        return 'Cost depends on scope — a simple business website is far more affordable than an online store or custom platform. Once we know the exact essentials you need, our team shares a clear milestone estimate.';
+    }
+
+    if ($topic === 'advisory_questions') {
+        if ($lang === 'te') {
+            return 'తప్పకుండా అండి! ప్రాజెక్ట్ ప్రారంభించే ముందు మీకు ఉన్న సందేహాలన్నీ అడగవచ్చు. మీ మొదటి ప్రశ్న ఏమిటి?';
+        }
+        return "Of course! Ask away — no rush to start anything yet. What's your first question?";
+    }
+
+    if ($lang === 'te') {
+        return 'తప్పకుండా అండి! మీకు ఉన్న సందేహం లేదా ఆలోచన గురించి చెప్పగలరా, నేను సరళంగా వివరిస్తాను.';
+    }
+    return "I'd be happy to clarify — what part would you like me to explain more simply?";
+}
+
 function rvit_scope_turn(string $message, array $currentDraft): array
 {
     $msg = rvit_clean_text($message, 1500);
@@ -291,6 +368,11 @@ function rvit_scope_turn(string $message, array $currentDraft): array
     $answeredTopics = is_array($prevState['answeredTopics'] ?? null) ? $prevState['answeredTopics'] : [];
     $confirmedReqs = is_array($prevState['confirmedRequirements'] ?? null) ? $prevState['confirmedRequirements'] : [];
     $currentStage = $prevStage;
+    $conversationMode = in_array((string)($prevState['conversationMode'] ?? ''), ['greeting', 'advisory', 'project_scoping', 'quotation', 'support'], true)
+        ? (string)$prevState['conversationMode']
+        : ($prevStage === 'GREETING' ? 'greeting' : 'project_scoping');
+    $lastTopic = (string)($prevState['lastTopic'] ?? '');
+    $lastUserQuestion = (string)($prevState['lastUserQuestion'] ?? '');
     $summaryShown = !empty($prevState['summaryShown']);
     $summaryConfirmed = !empty($prevState['summaryConfirmed']);
     $categoryLocked = !empty($prevState['categoryLocked']) || $draft['projectType'] !== '';
@@ -300,13 +382,17 @@ function rvit_scope_turn(string $message, array $currentDraft): array
     $projectPurpose = (string)($prevState['projectPurpose'] ?? '');
 
     $buildState = function (array $overrides = []) use (
-        &$prevState, &$currentStage, &$projectCategory, &$categoryLocked, &$projectPurpose,
+        &$prevState, &$currentStage, &$conversationMode, &$lastTopic, &$lastUserQuestion,
+        &$projectCategory, &$categoryLocked, &$projectPurpose,
         &$activeLang, &$teluguStyle, &$answeredTopics, &$confirmedReqs,
         &$summaryShown, &$summaryConfirmed, &$leadStep, &$readyToConfirmEnquiry
     ): array {
         return array_merge($prevState, [
             'stage'                 => $currentStage,
+            'conversationMode'      => $conversationMode,
             'intent'                => (string)($prevState['intent'] ?? 'greeting'),
+            'lastTopic'             => $lastTopic,
+            'lastUserQuestion'      => $lastUserQuestion,
             'projectCategory'       => $projectCategory,
             'categoryLocked'        => $categoryLocked,
             'projectPurpose'        => $projectPurpose,
@@ -317,7 +403,7 @@ function rvit_scope_turn(string $message, array $currentDraft): array
             'confirmedRequirements' => array_values(array_unique($confirmedReqs)),
             'summaryShown'          => $summaryShown,
             'summaryConfirmed'      => $summaryConfirmed,
-            'askedForName'          => ($leadStep === 'full_name'),
+            'askedForName'          => ($currentStage === 'LEAD_CAPTURE' && $leadStep === 'full_name'),
             'leadStep'              => $leadStep,
             'readyToConfirmEnquiry' => $readyToConfirmEnquiry,
             'submissionStatus'      => (string)($prevState['submissionStatus'] ?? 'idle'),
@@ -377,26 +463,116 @@ function rvit_scope_turn(string $message, array $currentDraft): array
         ];
     }
 
-    // Explicit language switch while keeping stage & project context intact
+    // Explicit language switch while preserving conversationMode, lastTopic, and project context
     if ($wantsTeluguSwitch || $wantsEnglishLettersTe || $wantsHindiSwitch || $wantsEnglishSwitch) {
         $draft['discoveryState'] = $buildState(['intent' => 'language_preference']);
-        if ($activeLang === 'te') {
+        if ($lastTopic !== '' && in_array($lastTopic, ['website_investment_risk', 'grocery_shop_advice', 'budget_concern', 'pricing', 'advisory_questions'], true)) {
+            $reply = rvit_advisory_topic_reply($lastTopic, $activeLang, $teluguStyle, false);
+        } elseif ($activeLang === 'te') {
             if ($teluguStyle === 'transliteration') {
-                $reply = 'Tappakunda andi! Meeru cheppinatlu English aksharallo (Tenglish) lo ne matladukundam. Meeku RVITians services gurinchi kavala leda project gurinchi cheppagalara?';
+                $reply = 'Tappakunda andi! Meeru cheppinatlu English aksharallo (Tenglish) lo ne matladukundam. Meeru em adagalanukuntunnaru?';
             } else {
                 $reply = $currentStage === 'BUSINESS_PURPOSE'
                     ? 'తప్పకుండా అండి! మీరు ఈ ' . rvit_category_label_te($projectCategory, $draft['recommendedService']) . ' ఏ వ్యాపారం లేదా అవసరం కోసం రూపొందించాలనుకుంటున్నారో చెప్పగలరా?'
-                    : 'తప్పకుండా అండి! ఇకపై మనం తెలుగులోనే గౌరవంగా మాట్లాడుకుందాం. మీకు RVITians సేవల గురించి తెలియజేయాలా, లేదా మీరు ఏదైనా ప్రాజెక్ట్ గురించి చర్చించాలనుకుంటున్నారా?';
+                    : 'తప్పకుండా అండి! మనం తెలుగులోనే మాట్లాడుకుందాం. మీకు ఏదైనా సందేహం ఉన్నా లేదా ప్రాజెక్ట్ గురించి చర్చించాలన్నా చెప్పగలరా?';
             }
         } elseif ($activeLang === 'hi') {
-            $reply = 'Bilkul! Ab se hum Hindi mein aadar ke saath baat karenge. Batayein main RVITians ki taraf se aapki kya madad kar sakta hoon?';
+            $reply = 'Bilkul! Ab se hum Hindi mein baat karenge. Batayein aapka sawaal ya project idea kya hai?';
         } else {
-            $reply = 'Certainly! We can continue in English from here. How may I assist you with your project or RVITians services?';
+            $reply = 'Sure! We can continue in English from here. What would you like to ask or discuss next?';
         }
         return [
             'reply' => rvit_enforce_respectful_reply($reply, $activeLang),
             'draft' => $draft,
-            'readyToSubmit' => ($draft['clientName'] !== '' && ($draft['email'] !== '' || $draft['phone'] !== '') && $draft['projectGoal'] !== ''),
+            'readyToSubmit' => ($draft['clientName'] !== '' && $draft['email'] !== '' && $draft['projectGoal'] !== ''),
+            'guardrailTriggered' => false,
+            'suggestedReplies' => [],
+        ];
+    }
+
+    // Confusion / Repair handler ("what?", "huh?", "I don't understand", "what do you mean?")
+    if (preg_match('/^\s*(?:what\??|huh\??|pardon\??|what\s+do\s+you\s+mean\??|i\s+don\'?t\s+understand|didn\'?t\s+(?:get|understand)|meaning\??|explain\s+(?:again|simply)|simpler\s+please|enti\??|emiti\??|ardham\s+kaaledu|artha\s+kaledu)\s*[?!.]*$/iu', trim($lower))) {
+        $topicToRepair = $lastTopic !== '' ? $lastTopic : 'website_investment_risk';
+        $reply = rvit_advisory_topic_reply($topicToRepair, $activeLang, $teluguStyle, true);
+        $draft['discoveryState'] = $buildState(['intent' => 'repair']);
+        return [
+            'reply' => rvit_enforce_respectful_reply($reply, $activeLang),
+            'draft' => $draft,
+            'readyToSubmit' => false,
+            'guardrailTriggered' => false,
+            'suggestedReplies' => [],
+        ];
+    }
+
+    // Explicit "questions before starting" -> enter advisory mode WITHOUT setting service, features, or projectGoal
+    if (preg_match('/\b(?:before\s+that|first|just)\b.*\b(?:questions?|ask|doubts?|clarif\w*)\b|\b(?:i\s+have\s+(?:some|a\s+few)?\s*questions?|have\s+some\s+questions?|questions?\s+before)\b/i', $lower)) {
+        $conversationMode = 'advisory';
+        $lastTopic = 'advisory_questions';
+        $lastUserQuestion = $msg;
+        $draft['discoveryState'] = $buildState([
+            'intent' => 'advisory_entry',
+            'conversationMode' => 'advisory',
+            'lastTopic' => 'advisory_questions',
+            'lastUserQuestion' => mb_substr($msg, 0, 400),
+        ]);
+        $advisoryEntryReply = rvit_advisory_topic_reply('advisory_questions', $activeLang, $teluguStyle, false);
+        return [
+            'reply' => rvit_enforce_respectful_reply($advisoryEntryReply, $activeLang),
+            'draft' => $draft,
+            'readyToSubmit' => false,
+            'guardrailTriggered' => false,
+            'suggestedReplies' => [],
+        ];
+    }
+
+    // Explicit transition from advisory -> project_scoping ("Okay, let's discuss building the website.", "Let's start the project", "I want a quotation")
+    $wantsScopingStart = (bool)preg_match('/\b(?:let\'?s\s+(?:discuss\s+building|start|build|scope|proceed|begin)|start\s+(?:the\s+)?project|ready\s+to\s+(?:build|start)|want\s+(?:a\s+)?quotation|build\s+the\s+website)\b/i', $lower);
+    if ($conversationMode === 'advisory' && $wantsScopingStart) {
+        $conversationMode = preg_match('/\bquotation\b/i', $lower) ? 'quotation' : 'project_scoping';
+        if (preg_match('/\b(website|site|web)\b/i', $lower) || stripos($lastUserQuestion, 'website') !== false || $lastTopic === 'grocery_shop_advice') {
+            $draft['projectType'] = 'Business & Service Website';
+            $draft['recommendedService'] = 'Website Development';
+            $draft['recommendedPlatform'] = 'RVITians LaunchPad';
+            $projectCategory = 'website';
+            $categoryLocked = true;
+            $currentStage = 'BUSINESS_PURPOSE';
+        } else {
+            $currentStage = 'PROJECT_DISCOVERY';
+        }
+        $draft['discoveryState'] = $buildState([
+            'intent' => 'project_scoping_start',
+            'conversationMode' => $conversationMode,
+            'stage' => $currentStage,
+            'projectCategory' => $projectCategory,
+            'categoryLocked' => $categoryLocked,
+        ]);
+        $startReply = $activeLang === 'te'
+            ? 'సరే అండి! మీ వెబ్‌సైట్‌ను రూపొందించడం గురించి చర్చిద్దాం. మీ వెబ్‌సైట్‌లో కస్టమర్లు ప్రధానంగా ఏమి చూడాలని లేదా చేయాలని అనుకుంటున్నారో చెప్పగలరా?'
+            : "Sounds good — let's plan your website! What are the main things you want customers to see or do on it (for example, your products, location, or WhatsApp/contact)?";
+        return [
+            'reply' => rvit_enforce_respectful_reply($startReply, $activeLang),
+            'draft' => $draft,
+            'readyToSubmit' => false,
+            'guardrailTriggered' => false,
+            'suggestedReplies' => [],
+        ];
+    }
+
+    // Small-business context shared while in advisory mode (e.g., "I run a small grocery shop.")
+    if ($conversationMode === 'advisory' && preg_match('/\b(grocery|kirana|supermarket|provision|general store|vegetable|fruit|bakery|medical shop|pharmacy|salon|tailor|hardware|shop|store)\b/i', $lower) && !$wantsScopingStart) {
+        $lastTopic = 'grocery_shop_advice';
+        $lastUserQuestion = $msg;
+        $draft['discoveryState'] = $buildState([
+            'intent' => 'business_advice',
+            'conversationMode' => 'advisory',
+            'lastTopic' => 'grocery_shop_advice',
+            'lastUserQuestion' => mb_substr($msg, 0, 400),
+        ]);
+        $shopReply = rvit_advisory_topic_reply('grocery_shop_advice', $activeLang, $teluguStyle, false);
+        return [
+            'reply' => rvit_enforce_respectful_reply($shopReply, $activeLang),
+            'draft' => $draft,
+            'readyToSubmit' => false,
             'guardrailTriggered' => false,
             'suggestedReplies' => [],
         ];
@@ -459,8 +635,8 @@ function rvit_scope_turn(string $message, array $currentDraft): array
         ];
     }
 
-    // Playful casual banter ("Cooking?", "How r u") & neutral acknowledgments ("That's good.")
-    if (preg_match('/^(?:how\s+(?:r|are)\s+(?:u|you)|how[\'’]?s\s+it\s+going|how\s+do\s+you\s+do|what[\'’]?s\s+up|wassup|sup|ela\s+unnavu?|bagunnava|bagunnara|kaise\s+ho|kya\s+haal(?:\s+hai)?)[?!.\s]*$/i', trim($lower))) {
+    // Playful casual banter ("Cooking?", "How r u", "hru") & neutral acknowledgments ("That's good.")
+    if (preg_match('/^(?:hru|hr\s*u|hw\s*r\s*u|how\s+(?:r|are)\s+(?:u|you)|how[\'’]?s\s+it\s+going|how\s+do\s+you\s+do|what[\'’]?s\s+up|wassup|sup|wyd|wbu|ela\s+unnavu?|bagunnava|bagunnara|kaise\s+ho|kya\s+haal(?:\s+hai)?)[?!.\s]*$/i', trim($lower))) {
         $draft['discoveryState'] = $buildState(['intent' => 'small_talk']);
         $smallTalkReply = $activeLang === 'te'
             ? 'నేను చాలా బాగున్నాను, ధన్యవాదాలు అండి! మీరు ఎలా ఉన్నారు? RVITians సేవల గురించి తెలుసుకోవాలన్నా లేదా మీ ప్రాజెక్ట్ ఆలోచన గురించి మాట్లాడాలన్నా దయచేసి చెప్పగలరా.'
@@ -492,6 +668,228 @@ function rvit_scope_turn(string $message, array $currentDraft): array
 
     if (preg_match('/\b(personal project|no company|don\'?t have a company|individual|solo|freelance|for myself)\b/i', $lower)) {
         $draft['organization'] = 'Personal Project';
+        $prevState['orgStatus'] = 'not_applicable';
+    }
+
+    // Contact refusal ("I don't want to share my phone number", "no phone", "skip phone")
+    if (preg_match('/\b(?:don\'?t want to share|do not want to share|won\'?t share|prefer not to share|no|skip|without)\s+(?:my\s+)?(?:phone|mobile|cell|whatsapp|number)\b/i', $lower)) {
+        $prevState['phoneDeclined'] = true;
+        $prevState['phoneStatus'] = 'declined';
+        $draft['discoveryState'] = $buildState([
+            'intent' => 'contact_refusal',
+            'phoneDeclined' => true,
+            'phoneStatus' => 'declined',
+        ]);
+        $nextStepAfterRefusal = rvit_get_lead_capture_step($draft);
+        if ($currentStage === 'LEAD_CAPTURE' && $nextStepAfterRefusal === 'email') {
+            $refusalReply = $activeLang === 'te'
+                ? 'తప్పకుండా అండి, మీ గోప్యతకు మేము పూర్తి గౌరవం ఇస్తాము — ఫోన్ నంబర్ అవసరం లేదు. ప్రాజెక్ట్ అప్‌డేట్స్ పంపడానికి మీ **ఇమెయిల్ అడ్రస్** మాత్రం చెప్పగలరా?'
+                : "Completely understood — we respect your privacy and won't require your phone number. Could you share an **email address** so we can send your project brief and Reference ID?";
+        } else {
+            $refusalReply = $activeLang === 'te'
+                ? 'తప్పకుండా అండి, మీ ఫోన్ నంబర్ ఇవ్వకపోయినా పర్వాలేదు. మనం ఇమెయిల్ ద్వారానే లేదా మీ ప్రాజెక్ట్ ఆలోచన గురించి చర్చించడం కొనసాగించవచ్చు — మీకు ఏ విధంగా సహాయం చేయగలను?'
+                : "No problem at all — we respect your preference and don't need your phone number. We can continue exploring your project or use email whenever you're ready. What would you like to discuss next?";
+        }
+        return [
+            'reply' => rvit_enforce_respectful_reply($refusalReply, $activeLang),
+            'draft' => $draft,
+            'readyToSubmit' => ($draft['clientName'] !== '' && $draft['email'] !== '' && $draft['projectGoal'] !== ''),
+            'guardrailTriggered' => false,
+            'suggestedReplies' => [],
+        ];
+    }
+
+    // Customer just exploring / not ready for project creation
+    if (preg_match('/^\s*(?:i\'?m\s+|i\s+am\s+)?(?:just\s+(?:exploring|looking|browsing|checking|curious)|not\s+ready\s+yet|just\s+getting\s+ideas)[.!?\s]*$/i', trim($lower))) {
+        $draft['discoveryState'] = $buildState(['intent' => 'exploring']);
+        $exploreReply = $activeLang === 'te'
+            ? 'చాలా మంచిదండి! మీరు కేవలం పరిశీలిస్తున్నా పర్వాలేదు — ఎలాంటి ఒత్తిడి లేదు. మీకు ఏదైనా వ్యాపార ఆలోచన, వెబ్‌సైట్ లేదా ఖర్చుల గురించి సందేహం ఉంటే నిరభ్యంతరంగా అడగవచ్చు.'
+            : "That's completely fine — take your time exploring! There's no pressure to start a project. Feel free to ask about how websites, apps, or digital tools might fit your goals, or how pricing works.";
+        return [
+            'reply' => rvit_enforce_respectful_reply($exploreReply, $activeLang),
+            'draft' => $draft,
+            'readyToSubmit' => false,
+            'guardrailTriggered' => false,
+            'suggestedReplies' => [],
+        ];
+    }
+
+    // Small-business investment concern & financial risk advice (must run BEFORE website/service keyword match)
+    if (preg_match('/\b(online presence|no customers|waste money|lose money|worth spending|worth it|good for me|or a loss|profit or loss|small[- ]?scale|small business(?:man|woman|person|owner)?|if i spend|spend money and)\b/i', $lower)) {
+        $conversationMode = 'advisory';
+        $lastTopic = 'website_investment_risk';
+        $lastUserQuestion = mb_substr($msg, 0, 400);
+        $draft['discoveryState'] = $buildState([
+            'intent' => 'business_advice',
+            'conversationMode' => 'advisory',
+            'lastTopic' => 'website_investment_risk',
+            'lastUserQuestion' => $lastUserQuestion,
+        ]);
+        $adviceReply = rvit_advisory_topic_reply('website_investment_risk', $activeLang, $teluguStyle, false);
+        return [
+            'reply' => rvit_enforce_respectful_reply($adviceReply, $activeLang),
+            'draft' => $draft,
+            'readyToSubmit' => false,
+            'guardrailTriggered' => false,
+            'suggestedReplies' => [],
+        ];
+    }
+
+    // Limited budget concern ("I have very little money", "tight budget", "low budget")
+    if (preg_match('/\b(very little money|tight budget|low budget|limited budget|small budget|can\'?t afford|not much money|less money|cheap(?:est)?\s+option)\b/i', $lower)) {
+        $conversationMode = 'advisory';
+        $lastTopic = 'budget_concern';
+        $lastUserQuestion = mb_substr($msg, 0, 400);
+        $prevState['budgetStatus'] = 'tentative';
+        $draft['discoveryState'] = $buildState([
+            'intent' => 'budget_concern',
+            'conversationMode' => 'advisory',
+            'lastTopic' => 'budget_concern',
+            'lastUserQuestion' => $lastUserQuestion,
+            'budgetStatus' => 'tentative',
+        ]);
+        $budgetReply = rvit_advisory_topic_reply('budget_concern', $activeLang, $teluguStyle, false);
+        return [
+            'reply' => rvit_enforce_respectful_reply($budgetReply, $activeLang),
+            'draft' => $draft,
+            'readyToSubmit' => false,
+            'guardrailTriggered' => false,
+            'suggestedReplies' => [],
+        ];
+    }
+
+    // Pricing / cost inquiry ("How much will this cost?", "what is the price?")
+    if (preg_match('/\b(how much (?:will|does|would) (?:this|it) cost|what(?:\'s| is) the (?:cost|price|pricing)|cost estimate|pricing tiers?)\b/i', $lower)) {
+        $draft['discoveryState'] = $buildState(['intent' => 'pricing_inquiry']);
+        $costReply = $activeLang === 'te'
+            ? 'ఖర్చు అనేది మీ ప్రాజెక్ట్ పరిధి, ఫీచర్లు (ఉదా: సాధారణ వెబ్‌సైట్ vs ఆన్‌లైన్ పేమెంట్స్), డిజైన్ మరియు టైమ్‌లైన్ పై ఆధారపడి ఉంటుంది అండి. మేము ముందుగానే అంచనా సంఖ్య చెప్పకుండా, మీ అవసరాలు స్పష్టమైన తర్వాత మా బృందం ఖచ్చితమైన మైల్‌స్టోన్ అంచనా ఇస్తుంది. మీరు ఎలాంటి ఫీచర్లు కావాలనుకుంటున్నారో చెప్పగలరా?'
+            : "The cost depends on your actual scope — a simple informational business website costs much less than an e-commerce store with online payments or a custom platform with integrations. Rather than guessing a fixed number here, our team provides a transparent milestone estimate once your essential features are clear. Are you looking for a simple showcase site, or something interactive?";
+        return [
+            'reply' => rvit_enforce_respectful_reply($costReply, $activeLang),
+            'draft' => $draft,
+            'readyToSubmit' => false,
+            'guardrailTriggered' => false,
+            'suggestedReplies' => [],
+        ];
+    }
+
+    // Service comparison ("Do I need a website or a mobile app?")
+    if (preg_match('/\b(website or (?:a )?mobile app|mobile app or (?:a )?website|website vs (?:mobile )?app|app vs website)\b/i', $lower)) {
+        $draft['discoveryState'] = $buildState(['intent' => 'service_comparison']);
+        $cmpReply = $activeLang === 'te'
+            ? 'మంచి ప్రశ్న అండి! కస్టమర్లు Google లో వెతికి మీ వ్యాపారాన్ని చూడాలన్నా, తక్కువ ఖర్చుతో ప్రారంభించాలన్నా **వెబ్‌సైట్** ఉత్తమం. కస్టమర్లు రోజూ ఉపయోగించేలా పుష్ నోటిఫికేషన్స్ లేదా ఆఫ్‌లైన్ ఫీచర్లు కావాలంటే **మొబైల్ యాప్** సరిపోతుంది. మీ కస్టమర్లు దీనిని ఎలా ఉపయోగిస్తారో చెప్పగలరా?'
+            : "Great question! A **website** is usually the best starting point if customers find you via Google, social links, or QR codes — it works on every device without an app-store download and costs less to launch. A **mobile app** makes sense when users return daily and need push notifications, camera/GPS, or offline access. How do you expect your customers to use it?";
+        return [
+            'reply' => rvit_enforce_respectful_reply($cmpReply, $activeLang),
+            'draft' => $draft,
+            'readyToSubmit' => false,
+            'guardrailTriggered' => false,
+            'suggestedReplies' => [],
+        ];
+    }
+
+    // Competitor comparison ("Why should I choose RVITians instead of another company?")
+    if (preg_match('/\b(why (?:should i |)choose rvit|instead of another company|better than other|why rvit|compared to other)\b/i', $lower)) {
+        $draft['discoveryState'] = $buildState(['intent' => 'competitor_comparison']);
+        $whyReply = $activeLang === 'te'
+            ? 'మా **RVITians** వద్ద మేము అవసరం లేని భారీ సాఫ్ట్‌వేర్‌ను బలవంతంగా సూచించకుండా, మీ వ్యాపారానికి తగిన సరళమైన మరియు ఆచరణాత్మక పరిష్కారాన్ని అందిస్తాము. స్పష్టమైన ప్రాజెక్ట్ స్కోపింగ్, అంకితమైన ఇంజనీరింగ్ పాడ్స్ మరియు లైవ్ రిక్వెస్ట్ ట్రాకింగ్ మా ప్రత్యేకత.'
+            : "At **RVITians**, we focus on practical, right-sized engineering rather than pushing oversized software. You get clear requirement scoping up front, dedicated engineering pods, live project status tracking with an official intake receipt, and honest guidance on starting lean when that fits your budget best.";
+        return [
+            'reply' => rvit_enforce_respectful_reply($whyReply, $activeLang),
+            'draft' => $draft,
+            'readyToSubmit' => false,
+            'guardrailTriggered' => false,
+            'suggestedReplies' => [],
+        ];
+    }
+
+    // Technical concept question ("What is an admin dashboard?", "What is an API?", etc.)
+    if (preg_match('/^\s*(?:what\s+is|what\'?s|explain|meaning\s+of|define)\s+(?:an?\s+)?(admin\s+dashboard|dashboard|api|rest\s+api|saas|hosting|domain|ssl|database|cms|erp|ocr|cloud)\b/i', $lower, $techQ)) {
+        $term = strtolower(trim($techQ[1]));
+        $explanations = [
+            'admin dashboard' => 'An **admin dashboard** is a private control panel where you (the owner) can log in to update prices, view customer orders or inquiries, and manage your website content without writing any code.',
+            'dashboard' => 'A **dashboard** is a simple visual screen that brings your key numbers, orders, or customer inquiries together in one place.',
+            'api' => 'An **API** is a secure bridge that lets two software systems talk to each other — for example, connecting your website to a payment gateway or WhatsApp notifications.',
+            'rest api' => 'A **REST API** is a standard web interface that lets your website, mobile app, and database exchange data safely.',
+            'saas' => '**SaaS** (Software as a Service) is software hosted in the cloud that customers access through a browser, usually on a monthly or yearly subscription.',
+            'hosting' => '**Hosting** is the online server space that keeps your website or app live and reachable on the internet 24/7.',
+            'domain' => 'A **domain** is your website\'s address on the internet (for example, `yourbusiness.com`).',
+            'ssl' => '**SSL** is the security padlock (`https://`) that encrypts visitor data and keeps your website trusted by browsers.',
+            'database' => 'A **database** is an organized digital filing system where your website stores products, customer orders, and inquiries safely.',
+            'cms' => 'A **CMS** (Content Management System) lets you edit text, photos, and pages on your website yourself without needing a developer.',
+            'erp' => '**ERP** software connects your business operations — like billing, inventory, and staff workflows — into one unified system.',
+            'ocr' => '**OCR** automatically reads text from scanned documents, receipts, or PDFs so you don\'t have to type them manually.',
+            'cloud' => '**Cloud** infrastructure runs your website or app on reliable remote servers (like AWS or Azure) instead of a single local computer.',
+        ];
+        $explained = $explanations[$term] ?? 'It is a technical building block we only include when your project actually needs it.';
+        $draft['discoveryState'] = $buildState(['intent' => 'technical_question']);
+        return [
+            'reply' => rvit_enforce_respectful_reply($explained . ' Would you like to know how this applies to your idea?', $activeLang),
+            'draft' => $draft,
+            'readyToSubmit' => false,
+            'guardrailTriggered' => false,
+            'suggestedReplies' => [],
+        ];
+    }
+
+    // Ambiguous uncertainty ("idk", "I don't know", "not sure")
+    if (preg_match('/^\s*(?:idk|i\s+don\'?t\s+know|dont\s+know|not\s+sure|unsure|no\s+idea|whatever\s+(?:works|you\s+think(?:\s+is\s+best)?)|anything\s+is\s+fine)[.!?\s]*$/i', trim($lower))) {
+        if ($currentStage === 'LEAD_CAPTURE' && $leadStep === 'business_name') {
+            $prevState['orgStatus'] = 'not_decided';
+            $draft['discoveryState'] = $buildState(['intent' => 'customer_uncertainty', 'orgStatus' => 'not_decided', 'leadStep' => 'phone']);
+            $uncertainOrgReply = $activeLang === 'te'
+                ? 'పర్వాలేదు అండి, వ్యాపారం పేరు ఇంకా నిర్ణయించుకోకపోతే సమస్య లేదు. తదుపరి, మా బృందం మిమ్మల్ని సంప్రదించడానికి మీ **ఫోన్ నంబర్** ఇవ్వగలరా?'
+                : "No problem at all — we'll leave the business name undecided for now. Next, could you share the best **phone number** for our team to reach you?";
+            return [
+                'reply' => rvit_enforce_respectful_reply($uncertainOrgReply, $activeLang),
+                'draft' => $draft,
+                'readyToSubmit' => false,
+                'guardrailTriggered' => false,
+                'suggestedReplies' => [],
+            ];
+        }
+        $draft['discoveryState'] = $buildState(['intent' => 'customer_uncertainty']);
+        $uncertainReply = $activeLang === 'te'
+            ? 'పర్వాలేదు అండి! మీ లక్ష్యం కస్టమర్లు మీ వ్యాపారాన్ని కనుగొని సంప్రదించడం అయితే, ఒక సాధారణ బిజినెస్ వెబ్‌సైట్ మంచి ప్రారంభం అవుతుంది. మీరు ఏ వ్యాపారం లేదా సేవ గురించి ఆలోచిస్తున్నారో చెబితే నేను తగిన సూచన ఇస్తాను.'
+            : "That's okay — you don't need to have it all figured out! If your main goal is helping customers find you and get in touch, a simple business website is a great starting point, and we can always add features later. What kind of business or idea are you thinking about?";
+        return [
+            'reply' => rvit_enforce_respectful_reply($uncertainReply, $activeLang),
+            'draft' => $draft,
+            'readyToSubmit' => false,
+            'guardrailTriggered' => false,
+            'suggestedReplies' => [],
+        ];
+    }
+
+    // Explicit project correction ("Actually, I don't want an online store. I only need a service website.")
+    if (preg_match('/\b(?:actually|instead|don\'?t want|do not want|not an online store|no online store|only need|just need)\b/i', $lower)
+        && preg_match('/\b(service website|business website|informational website|portfolio|landing page|simple website)\b/i', $lower)) {
+        $draft['projectType'] = 'Business & Service Website';
+        $draft['recommendedService'] = 'Website Development';
+        $draft['recommendedPlatform'] = 'RVITians LaunchPad';
+        $projectCategory = 'website';
+        $categoryLocked = true;
+        $incompatibleEcommerce = ['Catalog & online ordering', 'Online payments & billing', 'Order & delivery tracking', 'Fruit catalog & pricing'];
+        $draft['features'] = array_values(array_filter(
+            $draft['features'],
+            static fn($f): bool => !in_array($f, $incompatibleEcommerce, true)
+        ));
+        $draft['projectGoal'] = 'Business / Service Website';
+        $draft['discoveryState'] = $buildState([
+            'intent' => 'project_change',
+            'projectCategory' => 'website',
+            'categoryLocked' => true,
+        ]);
+        $changeReply = $activeLang === 'te'
+            ? 'సరే అండి — నేను మీ ప్రాజెక్ట్‌ను **Business & Service Website** గా అప్‌డేట్ చేసి, ఆన్‌లైన్ స్టోర్ ఫీచర్లను తొలగించాను. మీ సేవల పేజీలో ఏ వివరాలు చూపించాలనుకుంటున్నారో చెప్పగలరా?'
+            : "Got it — I've updated your request to a **Business & Service Website** and removed the online store features. What key services or details would you like visitors to see on the site?";
+        return [
+            'reply' => rvit_enforce_respectful_reply($changeReply, $activeLang),
+            'draft' => $draft,
+            'readyToSubmit' => ($draft['clientName'] !== '' && $draft['email'] !== '' && $draft['projectGoal'] !== ''),
+            'guardrailTriggered' => false,
+            'suggestedReplies' => [],
+        ];
     }
 
     if (preg_match('/\b(who are rvit|tell me about rvit|about rvit|what is rvit|what are rvit)\b/i', $lower)) {
@@ -516,22 +914,80 @@ function rvit_scope_turn(string $message, array $currentDraft): array
         ];
     }
 
-    // Contact extraction & validation
+    // Contact extraction, double-checking & rectification
+    $correctionAck = '';
+    $pendingEmailFix = isset($prevState['pendingEmailFix']) && is_string($prevState['pendingEmailFix']) ? $prevState['pendingEmailFix'] : '';
+    if ($pendingEmailFix !== '') {
+        if (preg_match('/^(?:yes|yeah|yep|fix|correct|ok|okay|sure|update|change|avunu|అవును|సరే)\b/iu', trim($lower))) {
+            $draft['email'] = $pendingEmailFix;
+            $correctionAck = $activeLang === 'te'
+                ? "సరే అండి — మీ ఇమెయిల్‌ను **{$pendingEmailFix}** గా సరిదిద్దాము. "
+                : "Updated! I've rectified your email to **{$pendingEmailFix}**. ";
+            $pendingEmailFix = '';
+        } elseif (preg_match('/^(?:no|keep|as is|original|same|kaadu|వద్దు)\b/iu', trim($lower))) {
+            $correctionAck = $activeLang === 'te'
+                ? "సరే అండి — **{$draft['email']}** ని అలాగే ఉంచాము. "
+                : "Understood — keeping **{$draft['email']}** as entered. ";
+            $pendingEmailFix = '';
+        }
+    }
+
+    $prevEmail = $draft['email'];
+    $prevPhone = $draft['phone'];
+    $prevOrg = $draft['organization'];
+    $prevName = $draft['clientName'];
+    $hasCorrectionIntent = (bool)preg_match('/\b(?:change|update|edit|fix|rectify|correct|wrong|incorrect|mistake|typo|actually|sorry|instead)\b/i', $lower);
+    $rectifiedNotes = [];
+
     $emailMatch = [];
     if (preg_match('/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i', $msg, $emailMatch)) {
-        $draft['email'] = $emailMatch[0];
-    } elseif (str_contains($msg, '@') && ($draft['email'] === '' || $currentStage === 'LEAD_CAPTURE')) {
-        $draft['discoveryState'] = $buildState(['intent' => 'invalid_email']);
-        $badEmailReply = $activeLang === 'te'
-            ? 'క్షమించండి అండి, ఆ **ఇమెయిల్ అడ్రస్** సరైన ఫార్మాట్‌లో లేనట్లుంది. దయచేసి మరొకసారి చెక్ చేసి ఇవ్వగలరా?'
-            : "That doesn't look like a complete email address yet. Could you double-check and share your email address again?";
-        return [
-            'reply' => rvit_enforce_respectful_reply($badEmailReply, $activeLang),
-            'draft' => $draft,
-            'readyToSubmit' => false,
-            'guardrailTriggered' => false,
-            'suggestedReplies' => [],
+        $candEmail = $emailMatch[0];
+        $draft['email'] = $candEmail;
+        $pendingEmailFix = '';
+        $emailDomainFixes = [
+            'gmial.com' => 'gmail.com', 'gmal.com' => 'gmail.com', 'gamil.com' => 'gmail.com',
+            'gnail.com' => 'gmail.com', 'gmaill.com' => 'gmail.com', 'gmail.con' => 'gmail.com',
+            'gmail.co' => 'gmail.com', 'yaho.com' => 'yahoo.com', 'yahooo.com' => 'yahoo.com',
+            'yahoo.con' => 'yahoo.com', 'outlok.com' => 'outlook.com', 'outlook.con' => 'outlook.com',
+            'hotmal.com' => 'hotmail.com', 'hotmail.con' => 'hotmail.com',
         ];
+        $atPos = strrpos($candEmail, '@');
+        if ($atPos !== false) {
+            $eLocal = substr($candEmail, 0, $atPos);
+            $eDomain = strtolower(substr($candEmail, $atPos + 1));
+            if (isset($emailDomainFixes[$eDomain])) {
+                $suggestedFix = $eLocal . '@' . $emailDomainFixes[$eDomain];
+                $draft['discoveryState'] = $buildState(['intent' => 'confirm_email_typo', 'pendingEmailFix' => $suggestedFix]);
+                $typoReply = $activeLang === 'te'
+                    ? "నేను **{$candEmail}** నమోదు చేశాను — బహుశా మీరు **{$suggestedFix}** అని టైప్ చేయాలనుకున్నారా? సరిదిద్దాలంటే **yes** అని, అలాగే ఉంచాలంటే **keep** అని రిప్లై ఇవ్వగలరు."
+                    : "I noted **{$candEmail}** — did you mean **{$suggestedFix}**? Reply **yes** to fix it, **keep** to keep it as-is, or share the correct email address.";
+                return [
+                    'reply' => rvit_enforce_respectful_reply($typoReply, $activeLang),
+                    'draft' => $draft,
+                    'readyToSubmit' => false,
+                    'guardrailTriggered' => false,
+                    'suggestedReplies' => ['Yes, fix it', 'Keep as entered'],
+                ];
+            }
+        }
+        if ($prevEmail !== '' && strcasecmp($prevEmail, $candEmail) !== 0) {
+            $rectifiedNotes[] = $activeLang === 'te' ? "ఇమెయిల్ (**{$candEmail}**)" : "email (**{$candEmail}**)";
+        }
+    } else {
+        $isEmailStepInvalid = ($currentStage === 'LEAD_CAPTURE' && $leadStep === 'email' && !str_contains($msg, '?') && !$hasCorrectionIntent && !preg_match('/^(?:yes|yeah|yep|fix|correct|ok|okay|sure|no|keep|next|confirm|confirmed|avunu|సరే)$/iu', trim($lower)));
+        if ((str_contains($msg, '@') && ($draft['email'] === '' || $currentStage === 'LEAD_CAPTURE')) || $isEmailStepInvalid) {
+            $draft['discoveryState'] = $buildState(['intent' => 'invalid_email', 'pendingEmailFix' => '']);
+            $badEmailReply = $activeLang === 'te'
+                ? "\"{$msg}\" అనేది సరైన **ఇమెయిల్ అడ్రస్** ఫార్మాట్‌లో లేదు (ఉదా: name@example.com). దయచేసి మరొకసారి చెక్ చేసి సరైన ఇమెయిల్ ఇవ్వగలరా?"
+                : "\"{$msg}\" does not look like a valid email address (for example, **name@company.com**). Could you please double-check and share a valid email?";
+            return [
+                'reply' => rvit_enforce_respectful_reply($badEmailReply, $activeLang),
+                'draft' => $draft,
+                'readyToSubmit' => false,
+                'guardrailTriggered' => false,
+                'suggestedReplies' => [],
+            ];
+        }
     }
 
     $msgNoEmail = (string)preg_replace('/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i', ' ', $msg);
@@ -542,20 +998,24 @@ function rvit_scope_turn(string $message, array $currentDraft): array
             if (preg_match('/^(?:19|20)\d{2}\s*[-–\/]\s*(?:19|20)\d{2}$/', $candTrimmed)) {
                 continue;
             }
-            $digitsOnly = preg_replace('/\D/', '', $candTrimmed);
-            if (strlen((string)$digitsOnly) >= 7 && strlen((string)$digitsOnly) <= 15) {
+            $digitsOnly = (string)preg_replace('/\D/', '', $candTrimmed);
+            if (strlen($digitsOnly) >= 7 && strlen($digitsOnly) <= 15 && !preg_match('/^(\d)\1{6,}$/', $digitsOnly)) {
                 $phoneMatch = [$candTrimmed];
-                if ($draft['phone'] === '' || preg_match('/\b(?:phone|mobile|cell|whatsapp|number|reach\s+me|call\s+me)\b/i', $msg)) {
+                if ($draft['phone'] === '' || $hasCorrectionIntent || preg_match('/\b(?:phone|mobile|cell|whatsapp|number|reach\s+me|call\s+me)\b/i', $msg)) {
+                    if ($prevPhone !== '' && $prevPhone !== $candTrimmed) {
+                        $rectifiedNotes[] = $activeLang === 'te' ? "ఫోన్ నంబర్ (**{$candTrimmed}**)" : "phone (**{$candTrimmed}**)";
+                    }
                     $draft['phone'] = $candTrimmed;
                 }
                 break;
             }
         }
-    } elseif ($currentStage === 'LEAD_CAPTURE' && $leadStep === 'phone' && preg_match('/\d{3,}/', $msg) && empty($emailMatch)) {
-        $draft['discoveryState'] = $buildState(['intent' => 'invalid_phone']);
+    }
+    if (empty($phoneMatch) && $currentStage === 'LEAD_CAPTURE' && $leadStep === 'phone' && empty($emailMatch) && !str_contains($msg, '?') && !$hasCorrectionIntent && (preg_match('/\d{3,}/', $msg) || (mb_strlen(trim($msg)) >= 2 && !preg_match('/^(?:ok|okay|yes|no|next|skip|hello|hi)$/i', trim($lower))))) {
+        $draft['discoveryState'] = $buildState(['intent' => 'invalid_phone', 'pendingEmailFix' => '']);
         $badPhoneReply = $activeLang === 'te'
-            ? 'క్షమించండి అండి, అది సరైన **ఫోన్ నంబర్** లాగా లేదు (కనీసం 10 అంకెలు అవసరం). దయచేసి మీ సరైన ఫోన్ నంబర్ ఇవ్వగలరా?'
-            : 'That does not look like a valid phone number (7 to 15 digits required). Could you please share a valid phone number?';
+            ? "\"{$msg}\" సరైన **ఫోన్ నంబర్** లాగా లేదు (7 నుండి 15 అంకెలు అవసరం, ఉదా: +91 98765 43210). దయచేసి మీ సరైన ఫోన్ నంబర్ ఇవ్వగలరా?"
+            : "\"{$msg}\" does not look like a valid phone number (7 to 15 real digits required, e.g., **+91 98765 43210**). Could you please double-check and share a valid phone number?";
         return [
             'reply' => rvit_enforce_respectful_reply($badPhoneReply, $activeLang),
             'draft' => $draft,
@@ -572,13 +1032,16 @@ function rvit_scope_turn(string $message, array $currentDraft): array
 
     // Extract organization cleanly (with standalone fallback ONLY during LEAD_CAPTURE business_name step)
     $orgMatch = [];
-    if (preg_match('/\b(?:from|at|representing|working\s+(?:at|for|with)|(?:my|our)?\s*(?:company|organization|organisation|org|brand|business|startup)(?:\s+name)?(?:\s+is|\s*[:=-])?)\s+([A-Za-z0-9][A-Za-z0-9\s&.-]{1,45}?)(?=[,.;(|]|$|\s+(?:and|we|i|looking\s+(?:to|for)|need|want|with|building|creating|interested)\b)/i', $msg, $orgMatch)) {
+    if (preg_match('/\b(?:from|at|representing|working\s+(?:at|for|with)|(?:my|our)?\s*(?:company|organization|organisation|org|brand|business|startup)(?:\s+name)?(?:\s+is|\s*[:=-]|\s+to)?)\s+([A-Za-z0-9][A-Za-z0-9\s&.-]{1,45}?)(?=[,.;(|]|$|\s+(?:and|we|i|looking\s+(?:to|for)|need|want|with|building|creating|interested)\b)/i', $msg, $orgMatch)) {
         $candOrg = rtrim(trim((string)preg_replace('/^(?:a|an|the|my|our)\s+/i', '', $orgMatch[1])), '.,');
         $candOrg = rtrim(trim((string)preg_replace('/\s+(?:industry|sector|domain|field|background|space|market)$/i', '', $candOrg)), '.,');
         $candWords = preg_split('/\s+/', $candOrg) ?: [''];
         $isGenericNonOrg = preg_match('/^(?:scratch|today|rvit|rvitians|here|now|the|moment|present|background|industry|sector|domain|' . $nonEntityWords . '|' . $industryList . '|' . $locationList . ')$/i', $candOrg)
             || preg_match('/^(?:' . $locationList . ')$/i', $candWords[0] ?? '');
-        if ($candOrg !== '' && !$isGenericNonOrg && ($draft['organization'] === '' || preg_match('/\b(?:company|organization|organisation|brand|business|startup)\s+(?:name\s+)?(?:is|:)/i', $msg))) {
+        if ($candOrg !== '' && !$isGenericNonOrg && ($draft['organization'] === '' || $hasCorrectionIntent || preg_match('/\b(?:company|organization|organisation|brand|business|startup)\s+(?:name\s+)?(?:is|:|to)/i', $msg))) {
+            if ($prevOrg !== '' && $prevOrg !== $candOrg) {
+                $rectifiedNotes[] = $activeLang === 'te' ? "వ్యాపారం/సంస్థ (**{$candOrg}**)" : "business (**{$candOrg}**)";
+            }
             $draft['organization'] = $candOrg;
         }
     }
@@ -607,14 +1070,18 @@ function rvit_scope_turn(string $message, array $currentDraft): array
 
     $msgCleanedForName = trim((string)preg_replace('/(?:\+?\d[\d\s().-]{6,20}\d)/', ' ', $msgNoEmail));
     $msgForName = trim((string)preg_replace('/\b(?:from|at|company\s*:?|organization\s*:?|organisation\s*:?|representing)\s+.*/i', '', $msgCleanedForName));
-    $nonNameRegex = '/\b(a|an|the|looking|building|trying|interested|unsure|not|from|at|in|here|working|running|starting|thinking|planning|owner|founder|cofounder|co-founder|ceo|cto|manager|director|developer|engineer|designer|consultant|student|doctor|entrepreneur|businessman|merchant|pharmacist|teacher|build|website|app|want|need|yes|no|hi|hello|hey|start|project|thanks|thank|software|store|saas|portal|fast|mobile|email|phone|contact|naaku|naku|nenu|maku|kavali|cheyali|kaadu|avunu|entha|emi|peru|naa|oka|telugu|mujhe|humko|chahiye|karna|banana|batao|kya|mera|naam|hai|hoon|hindi|ek|ra|rey|arey|oy|oye|tammudu|thammudu|anna|annaya|annayya|akka|chelli|babu|mama|mava|macha|machan|chicha|babai|garu|andi|sir|madam|maam|ji|bro|dude|buddy|mate|friend|boss|there|everyone|guys|folks|all|bhai|bhaiya|bhayya|bhaiyya|yaar|dost|talksy|ai|bot|assistant|how|what|why|when|where|who|which|r|u|ur|you|are|am|is|was|were|be|do|does|did|can|could|will|would|have|has|this|that|it|its|we|us|our|me|my|your|nothing|something|cool|nice|awesome|well|bad|ela|unnav|unnavu|unnaru|bagunnava|bagunna|em|cheppu|cheppandi|haal|kaise|ho|theek|thik|sab|badhiya|mast|' . $nonEntityWords . '|' . $industryList . '|' . $locationList . ')\b/i';
+    $nonNameRegex = '/\b(a|an|the|looking|building|trying|interested|unsure|not|from|at|in|here|working|running|starting|thinking|planning|owner|founder|cofounder|co-founder|ceo|cto|manager|director|developer|engineer|designer|consultant|student|doctor|entrepreneur|businessman|merchant|pharmacist|teacher|build|website|app|want|need|yes|no|hi|hello|hey|start|project|thanks|thank|software|store|saas|portal|fast|mobile|email|phone|contact|naaku|naku|nenu|maku|kavali|cheyali|kaadu|avunu|entha|emi|peru|naa|oka|telugu|mujhe|humko|chahiye|karna|banana|batao|kya|mera|naam|hai|hoon|hindi|ek|ra|rey|arey|oy|oye|tammudu|thammudu|anna|annaya|annayya|akka|chelli|babu|mama|mava|macha|machan|chicha|babai|garu|andi|sir|madam|maam|ji|bro|dude|buddy|mate|friend|boss|there|everyone|guys|folks|all|bhai|bhaiya|bhayya|bhaiyya|yaar|dost|talksy|ai|bot|assistant|how|what|why|when|where|who|which|r|u|ur|you|are|am|is|was|were|be|do|does|did|can|could|will|would|have|has|this|that|it|its|we|us|our|me|my|your|nothing|something|cool|nice|awesome|well|bad|hru|hr|hw|wyd|wbu|nm|thx|ty|pls|plz|idk|brb|lol|omg|kk|hmm|gm|gn|ge|ga|haha|hehe|yo|test|asdf|qwerty|abc|xyz|none|na|null|ela|unnav|unnavu|unnaru|bagunnava|bagunna|em|cheppu|cheppandi|haal|kaise|ho|theek|thik|sab|badhiya|mast|' . $nonEntityWords . '|' . $industryList . '|' . $locationList . ')\b/i';
 
     $nameMatch = [];
-    if (preg_match('/\b(?:my name is|na+\s+peru|mera\s+naam|myself|name\s*[:=-]|contact\s*[:=-]|call me|this is|it[\'’]?s|its|i[\'’]?m|i am|nenu|main)\s+([A-Za-z][A-Za-z\'.-]*(?:\s+[A-Za-z][A-Za-z\'.-]*){0,2})/i', $msgForName, $nameMatch)) {
+    if (preg_match('/\b(?:my name is|change\s+(?:my\s+)?name\s+to|update\s+(?:my\s+)?name\s+to|name\s+to|na+\s+peru|mera\s+naam|myself|name\s*[:=-]|contact\s*[:=-]|call me|this is|it[\'’]?s|its|i[\'’]?m|i am|nenu|main)\s+([A-Za-z][A-Za-z\'.-]*(?:\s+[A-Za-z][A-Za-z\'.-]*){0,2})/i', $msgForName, $nameMatch)) {
         $candName = trim($nameMatch[1], " \t\n\r\0\x0B.,;:");
         $candName = trim((string)preg_replace('/\s+\b(?:from|at|with|in|for|and|looking|building|want|need|email|phone|mobile|contact|hai|hoon|andi)\b.*$/i', '', $candName));
-        if ($candName !== '' && !preg_match($nonNameRegex, $candName) && !preg_match($orgSuffixRegex, $candName) && ($draft['clientName'] === '' || preg_match('/\bmy\s+name\s+is\b/i', $msg))) {
-            $draft['clientName'] = ucwords(mb_strtolower($candName));
+        if ($candName !== '' && !preg_match($nonNameRegex, $candName) && !preg_match($orgSuffixRegex, $candName) && ($draft['clientName'] === '' || $hasCorrectionIntent || preg_match('/\b(?:my\s+name\s+is|change\s+(?:my\s+)?name|update\s+(?:my\s+)?name)\b/i', $msg))) {
+            $newFormattedName = ucwords(mb_strtolower($candName));
+            if ($prevName !== '' && $prevName !== $newFormattedName) {
+                $rectifiedNotes[] = $activeLang === 'te' ? "పేరు (**{$newFormattedName}**)" : "name (**{$newFormattedName}**)";
+            }
+            $draft['clientName'] = $newFormattedName;
         }
     } elseif ($draft['clientName'] === '') {
         $allowStandaloneName = ($currentStage === 'LEAD_CAPTURE' && $leadStep === 'full_name') || !empty($prevState['askedForName']);
@@ -640,6 +1107,85 @@ function rvit_scope_turn(string $message, array $currentDraft): array
                 }
             }
         }
+        if ($draft['clientName'] === '' && $currentStage === 'LEAD_CAPTURE' && $leadStep === 'full_name' && empty($emailMatch) && empty($phoneMatch) && !str_contains($msg, '?') && !$hasCorrectionIntent && trim($msg) !== '') {
+            $draft['discoveryState'] = $buildState(['intent' => 'invalid_name', 'pendingEmailFix' => '']);
+            $badNameReply = $activeLang === 'te'
+                ? "\"{$msg}\" అనేది పూర్తి పేరులాగా కనిపించడం లేదు. దయచేసి మీ **పూర్తి పేరు** అక్షరాలతో చెప్పగలరా (ఉదా: రవి కుమార్ / Ravi Kumar)?"
+                : "\"{$msg}\" doesn't look like a full name — please share your **full name** using letters (for example, **Ravi Kumar**).";
+            return [
+                'reply' => rvit_enforce_respectful_reply($badNameReply, $activeLang),
+                'draft' => $draft,
+                'readyToSubmit' => false,
+                'guardrailTriggered' => false,
+                'suggestedReplies' => [],
+            ];
+        }
+    }
+
+    // Handle explicit correction requests WITHOUT a new value ("my email is wrong", "change phone", "edit name", "wrong company")
+    if ($hasCorrectionIntent && empty($rectifiedNotes) && empty($emailMatch) && empty($phoneMatch)) {
+        if (preg_match('/\b(?:email|mail)\b/i', $lower)) {
+            $draft['email'] = '';
+            $draft['discoveryState'] = $buildState(['stage' => 'LEAD_CAPTURE', 'leadStep' => 'email', 'intent' => 'rectify_email', 'pendingEmailFix' => '']);
+            $fixReply = $activeLang === 'te'
+                ? 'తప్పకుండా అండి! దయచేసి మీ సరైన **ఇమెయిల్ అడ్రస్** (Email Address) చెప్పగలరా?'
+                : "No problem! Please share the corrected **email address** and I'll update it right away.";
+            return [
+                'reply' => rvit_enforce_respectful_reply($fixReply, $activeLang),
+                'draft' => $draft,
+                'readyToSubmit' => false,
+                'guardrailTriggered' => false,
+                'suggestedReplies' => [],
+            ];
+        }
+        if (preg_match('/\b(?:phone|mobile|cell|whatsapp|number)\b/i', $lower)) {
+            $draft['phone'] = '';
+            $draft['discoveryState'] = $buildState(['stage' => 'LEAD_CAPTURE', 'leadStep' => 'phone', 'intent' => 'rectify_phone', 'pendingEmailFix' => '']);
+            $fixReply = $activeLang === 'te'
+                ? 'తప్పకుండా అండి! దయచేసి మీ సరైన **ఫోన్ నంబర్** చెప్పగలరా?'
+                : "No problem! Please share your corrected **phone number** (7–15 digits) and I'll update it.";
+            return [
+                'reply' => rvit_enforce_respectful_reply($fixReply, $activeLang),
+                'draft' => $draft,
+                'readyToSubmit' => false,
+                'guardrailTriggered' => false,
+                'suggestedReplies' => [],
+            ];
+        }
+        if (preg_match('/\b(?:my\s+name|full\s+name|client\s+name|name)\b/i', $lower) && !preg_match('/\b(?:company|business|organization|org|project)\s+name\b/i', $lower)) {
+            $draft['clientName'] = '';
+            $draft['discoveryState'] = $buildState(['stage' => 'LEAD_CAPTURE', 'leadStep' => 'full_name', 'intent' => 'rectify_name', 'askedForName' => true, 'pendingEmailFix' => '']);
+            $fixReply = $activeLang === 'te'
+                ? 'తప్పకుండా అండి! దయచేసి మీ సరైన **పూర్తి పేరు** చెప్పగలరా?'
+                : "No problem! Please share your corrected **full name** and I'll update it.";
+            return [
+                'reply' => rvit_enforce_respectful_reply($fixReply, $activeLang),
+                'draft' => $draft,
+                'readyToSubmit' => false,
+                'guardrailTriggered' => false,
+                'suggestedReplies' => [],
+            ];
+        }
+        if (preg_match('/\b(?:company|business|organization|organisation|org|brand|startup)\b/i', $lower)) {
+            $draft['organization'] = '';
+            $draft['discoveryState'] = $buildState(['stage' => 'LEAD_CAPTURE', 'leadStep' => 'business_name', 'intent' => 'rectify_org', 'pendingEmailFix' => '']);
+            $fixReply = $activeLang === 'te'
+                ? 'తప్పకుండా అండి! దయచేసి మీ సరైన **వ్యాపారం లేదా కంపెనీ పేరు** చెప్పగలరా (లేదా "Personal Project")?'
+                : 'No problem! Please share your corrected **business or company name** (or reply "Personal Project").';
+            return [
+                'reply' => rvit_enforce_respectful_reply($fixReply, $activeLang),
+                'draft' => $draft,
+                'readyToSubmit' => false,
+                'guardrailTriggered' => false,
+                'suggestedReplies' => [],
+            ];
+        }
+    }
+
+    if (!empty($rectifiedNotes)) {
+        $correctionAck .= $activeLang === 'te'
+            ? 'సరిదిద్దాము — ' . implode(', ', $rectifiedNotes) . ' అప్‌డేట్ చేయబడింది. '
+            : "Updated! I've rectified your " . implode(' and ', $rectifiedNotes) . '. ';
     }
 
     if (preg_match('/(?:called|named|project is|website for)\s+["\']?([A-Za-z0-9][A-Za-z0-9\s&.-]{1,36})["\']?/i', $msg, $titleMatch) && $draft['projectTitle'] === '') {
@@ -664,7 +1210,7 @@ function rvit_scope_turn(string $message, array $currentDraft): array
         || preg_match('/^\s*(?:next\??|requirements?\s+confirmed\.?|confirm(?:ed)?\.?|that[\'’]?s\s+good\.?|okay|ok|sure|yes|avunu|సరే|నిర్ధారించాను)\s*[!.]*$/iu', trim($lower));
 
     if ($canUpdateService && !$isContactOrMetaTurn) {
-        if (preg_match('/\b(e-?commerce|ecommerce|online store|online\s+sell|sell\s+online|cart|checkout|marketplace)\b/i', $lower)) {
+        if (preg_match('/\b(e-?commerce|ecommerce|online store|online\s+sell|sell\s+(?:[\w\s]{0,20})online|cart|checkout|marketplace)\b/i', $lower)) {
             $draft['projectType'] = 'E-Commerce & Digital Storefront';
             $draft['recommendedService'] = 'Website Development';
             $draft['recommendedPlatform'] = 'RVITians LaunchPad';
@@ -737,17 +1283,19 @@ function rvit_scope_turn(string $message, array $currentDraft): array
         '/menu|ordering|order|cart|catalog|catalogue|fruits|pandla|ఆర్డర్|కేటలాగ్/iu' => 'Catalog & online ordering',
         '/delivery|track|dispatch|shipping|డెలివరీ/iu' => 'Order & delivery tracking',
     ];
-    foreach ($featureMap as $pattern => $label) {
-        if (preg_match($pattern, $msg) && !in_array($label, $draft['features'], true)) {
-            $draft['features'][] = $label;
+    if (!str_contains($msg, '?') || preg_match('/\b(need|want|add|include|with)\b/i', $lower)) {
+        foreach ($featureMap as $pattern => $label) {
+            if (preg_match($pattern, $msg) && !in_array($label, $draft['features'], true)) {
+                $draft['features'][] = $label;
+            }
         }
     }
 
     $hasProjectDescriptor = (bool)preg_match('/\b(build|develop|create|redesign|portal|platform|dashboard|system|application|app|software|store|shop|ecommerce|e-commerce|restaurant|saas|ordering|booking|tracking|management|inventory|marketplace|mobile app|offline|ocr|erp|workflow|website|pandla|vyaparam|fruit|fruits|వెబ్‌సైట్|పండ్ల)\b/iu', $lower);
     $isPureIntro = (!empty($nameMatch) || !empty($orgMatch)) && !$hasProjectDescriptor;
     $isPureContact = (!empty($emailMatch) || !empty($phoneMatch)) && !$hasProjectDescriptor;
-    $isGenericGreeting = (bool)preg_match('/^(?:hi|hello|hey|good morning|good afternoon|good evening|namaskaram|నమస్కారం|start a project|new project|help me)[!.\s]*$/iu', trim($lower));
-    $isSimpleAck = (bool)preg_match('/^\s*(?:that[\'’]?s\s+good|thats\s+good|sounds\s+good|good|nice|great|ok|okay|alright|fine|cool|manchidi|bagundi|సరే|మంచిది)\s*[!.]*$/iu', trim($lower));
+    $isGenericGreeting = (bool)preg_match('/^(?:hi|hello|hey|good morning|good afternoon|good evening|namaskaram|నమస్కారం|start a project|new project|help me)(?:\s+(?:bro|there|team|talksy))?[!.\s]*$/iu', trim($lower));
+    $isSimpleAck = (bool)preg_match('/^\s*(?:that[\'’]?s\s+good|thats\s+good|sounds\s+good|good|nice|great|ok|okay|yeah|yep|yup|alright|fine|cool|manchidi|bagundi|సరే|మంచిది)\s*[!.]*$/iu', trim($lower));
 
     $isBareCategoryRequest = (bool)preg_match('/^\s*(?:naaku|naku|maku|i|we|mujhe|memu)?\s*(?:oka|a|an|ek)?\s*(?:e-?commerce\s+)?(?:website|web\s*app|online\s*store|mobile\s*app|app|erp|software|saas|cloud)\s*(?:kavali|chahiye|banana\s+hai|cheyali|kavalanukuntunnanu|kavalanukuntunnaru|need|want)?[.!?\s]*$/i', $lower)
         || (bool)preg_match('/^\s*(?:i|we|naaku|naku|mujhe)\s+(?:want|need)\s+(?:to\s+(?:build|create|make|launch)\s+)?(?:a|an|oka)?\s*(?:website|online\s+store|mobile\s+app|app|erp|software)\s*[.!]*$/i', $lower);
@@ -775,10 +1323,10 @@ function rvit_scope_turn(string $message, array $currentDraft): array
     }
 
     if ($isGenericGreeting && $draft['projectType'] === '' && $draft['projectGoal'] === '' && $currentStage === 'GREETING') {
-        $draft['discoveryState'] = $buildState(['intent' => 'greeting']);
+        $draft['discoveryState'] = $buildState(['intent' => 'greeting', 'conversationMode' => 'greeting']);
         $greetReply = $activeLang === 'te'
-            ? 'నమస్కారం! నేను **Talksy AI**, **RVITians** నుండి మీ ప్రాజెక్ట్ సహాయకుడిని. నేను మీకు ఏ విధంగా సహాయం చేయగలనో దయచేసి చెప్పగలరా?'
-            : "Hello! Welcome to **RVITians**! I'm **Talksy AI**, your project guide. How may I assist you today — feel free to ask about our services or share anything you're looking to build.";
+            ? 'హాయ్ అండి! మీరు ఏదైనా ప్రాజెక్ట్ గురించి ఆలోచిస్తున్నారా, లేదా ముందుగా ఏవైనా సందేహాలు అడగాలనుకుంటున్నారా?'
+            : "Hey! What are you thinking of building, or do you have any questions I can help with first?";
         return [
             'reply' => rvit_enforce_respectful_reply($greetReply, $activeLang),
             'draft' => $draft,
@@ -857,11 +1405,13 @@ function rvit_scope_turn(string $message, array $currentDraft): array
     $hasPurpose = $projectPurpose !== '' || ($draft['projectGoal'] !== '' && mb_strlen(trim($draft['projectGoal'])) >= 10 && !$isGenericGreeting);
     $hasProjectScope = $hasCategory && $hasPurpose;
     $hasFullName = trim($draft['clientName']) !== '';
-    $hasOrg = trim($draft['organization']) !== '';
-    $hasPhone = trim($draft['phone']) !== '';
+    $orgStatus = (string)($prevState['orgStatus'] ?? 'unknown');
+    $phoneDeclined = !empty($prevState['phoneDeclined']);
+    $hasOrg = trim($draft['organization']) !== '' || in_array($orgStatus, ['not_decided', 'not_applicable'], true);
+    $hasPhone = trim($draft['phone']) !== '' || $phoneDeclined;
     $hasEmail = trim($draft['email']) !== '';
     $allLeadDone = $hasFullName && $hasOrg && $hasPhone && $hasEmail;
-    $legacyMinimalReady = $hasFullName && ($hasPhone || $hasEmail) && $hasProjectScope;
+    $legacyMinimalReady = $hasFullName && $hasEmail && $hasProjectScope;
 
     if ($prevStage === 'COMPLETED') {
         $currentStage = 'COMPLETED';
@@ -933,30 +1483,33 @@ function rvit_scope_turn(string $message, array $currentDraft): array
     } elseif ($currentStage === 'LEAD_CAPTURE') {
         if ($leadStep === 'full_name') {
             $reply = $activeLang === 'te'
-                ? 'ధన్యవాదాలు అండి! మీ **' . rvit_category_label_te($projectCategory, $draft['recommendedService']) . '** అవసరాలను నమోదు చేసుకున్నాము. మీ ఎంక్వైరీని మా RVITians బృందానికి పంపడానికి ముందుగా, దయచేసి మీ **పూర్తి పేరు** (Full Name) చెప్పగలరా?'
-                : 'Thank you! We have noted your **' . $draft['recommendedService'] . '** requirements. First, may I please have your **full name**?';
+                ? $correctionAck . 'ధన్యవాదాలు అండి! మీ **' . rvit_category_label_te($projectCategory, $draft['recommendedService']) . '** అవసరాలను నమోదు చేసుకున్నాము. మీ ఎంక్వైరీని మా RVITians బృందానికి పంపడానికి ముందుగా, దయచేసి మీ **పూర్తి పేరు** (Full Name) చెప్పగలరా?'
+                : $correctionAck . 'Thank you! We have noted your **' . $draft['recommendedService'] . '** requirements. First, may I please have your **full name**?';
         } elseif ($leadStep === 'business_name') {
             $reply = $activeLang === 'te'
-                ? "ధన్యవాదాలు, **{$draft['clientName']}** గారు! తదుపరి, దయచేసి మీ **వ్యాపారం లేదా కంపెనీ పేరు** (Business / Company Name) చెప్పగలరా? (వ్యక్తిగత ప్రాజెక్ట్ అయితే 'Personal Project' అని చెప్పవచ్చు.)"
-                : "Thank you, **{$draft['clientName']}**! Next, what is your **business or company name**? (Or reply \"Personal Project\".)";
+                ? $correctionAck . "ధన్యవాదాలు, **{$draft['clientName']}** గారు! తదుపరి, దయచేసి మీ **వ్యాపారం లేదా కంపెనీ పేరు** (Business / Company Name) చెప్పగలరా? (వ్యక్తిగత ప్రాజెక్ట్ అయితే 'Personal Project' అని చెప్పవచ్చు.)"
+                : $correctionAck . "Thank you, **{$draft['clientName']}**! I've noted your name. Next, what is your **business or company name**? (Or reply \"Personal Project\".)";
         } elseif ($leadStep === 'phone') {
             $reply = $activeLang === 'te'
-                ? "చాలా మంచిదండి (**{$draft['organization']}**)! మా RVITians బృందం మిమ్మల్ని సంప్రదించడానికి దయచేసి మీ **ఫోన్ నంబర్** (Phone Number) ఇవ్వగలరా?"
-                : "Got it (**{$draft['organization']}**)! Could you please share the best **phone number** for our RVITians team to reach you?";
+                ? $correctionAck . "చాలా మంచిదండి (**{$draft['organization']}**)! మా RVITians బృందం మిమ్మల్ని సంప్రదించడానికి దయచేసి మీ **ఫోన్ నంబర్** (Phone Number) ఇవ్వగలరా?"
+                : $correctionAck . "Got it — **{$draft['organization']}**! Could you please share the best **phone number** for our RVITians team to reach you?";
         } else {
             $reply = $activeLang === 'te'
-                ? 'ధన్యవాదాలు అండి! చివరిగా, ప్రాజెక్ట్ వివరాలు మరియు అప్‌డేట్స్ పంపడానికి మీ **ఇమెయిల్ అడ్రస్** (Email Address) చెప్పగలరా?'
-                : 'Thank you! Finally, could you please share your **email address** so our team can send updates and your Reference ID?';
+                ? $correctionAck . "ధన్యవాదాలు అండి (**{$draft['phone']}**)! చివరిగా, ప్రాజెక్ట్ వివరాలు మరియు అప్‌డేట్స్ పంపడానికి మీ **ఇమెయిల్ అడ్రస్** (Email Address) చెప్పగలరా?"
+                : $correctionAck . "Noted your phone as **{$draft['phone']}**! Finally, could you please share your **email address** so our team can send updates and your Reference ID?";
         }
     } elseif ($currentStage === 'ENQUIRY_SUBMISSION') {
         $contacts = implode(' · ', array_filter([$draft['phone'], $draft['email']]));
+        $orgLabel = $draft['organization'] !== '' ? $draft['organization'] : 'Personal Project';
+        $phoneLabel = $draft['phone'] !== '' ? $draft['phone'] : '—';
+        $emailLabel = $draft['email'] !== '' ? $draft['email'] : '—';
         $reply = $activeLang === 'te'
-            ? "ధన్యవాదాలు, **{$draft['clientName']}** గారు! మీ ఎంక్వైరీ వివరాలన్నీ సిద్ధంగా ఉన్నాయి ({$contacts}). దయచేసి ఎడమవైపు ఉన్న వివరాలను పరిశీలించి **Confirm & Send to RVITians** బటన్ పై క్లిక్ చేయండి!"
-            : "Thank you, **{$draft['clientName']}**! Your **{$draft['recommendedService']}** brief and contact details ({$contacts}) are saved on the left. Click **Confirm & Send to RVITians** when ready!";
+            ? $correctionAck . "ధన్యవాదాలు, **{$draft['clientName']}** గారు! మీ ఎంక్వైరీ వివరాలను ఒకసారి సరిచూసుకోండి:\n- **పేరు:** {$draft['clientName']}\n- **వ్యాపారం / సంస్థ:** {$orgLabel}\n- **సంప్రదింపు వివరాలు:** {$contacts}\n\nఏదైనా వివరం తప్పుగా ఉంటే మార్చమని చెప్పగలరు (ఉదా: \"change email to ...\"), లేదా **Confirm & Send to RVITians** బటన్ పై క్లిక్ చేయండి!"
+            : $correctionAck . "Everything is ready, **{$draft['clientName']}**! Please double-check your details below:\n- **Name:** {$draft['clientName']}\n- **Business:** {$orgLabel}\n- **Phone:** {$phoneLabel}\n- **Email:** {$emailLabel}\n- **Service:** {$draft['recommendedService']}\n\nIf anything needs fixing, just tell me (e.g., *\"change email to ...\"* or *\"my phone is wrong\"*). Otherwise, click **Confirm & Send to RVITians**!";
     } else {
         $reply = $activeLang === 'te'
-            ? 'మీ ప్రాజెక్ట్ ఎంక్వైరీ ఇప్పటికే విజయవంతంగా సమర్పించబడింది అండి! మీకు మరేదైనా సహాయం కావాలంటే దయచేసి చెప్పగలరా.'
-            : 'Your project enquiry has already been submitted! Please let me know if there is anything else I can help with.';
+            ? 'మీ ప్రాజెక్ట్ ఎంక్వైరీ ఇప్పటికే విజయవంతంగా సమర్పించబడింది అండి! మీ రసీదులో ఉన్న Tracking ID తో **Track Request** లో మీ ప్రాజెక్ట్ స్టేటస్‌ను ట్రాక్ చేయవచ్చు — మా RVITians బృందం కొన్ని నిమిషాల్లోనే మిమ్మల్ని సంప్రదిస్తుంది.'
+            : 'Your project enquiry has already been submitted! You can use your Tracking ID on your receipt to track your project status anytime in **Track Request**, and our RVITians team will get in contact with you within a few minutes.';
     }
 
     $draft['discoveryState'] = $buildState([
@@ -964,7 +1517,12 @@ function rvit_scope_turn(string $message, array $currentDraft): array
         'projectCategory' => $projectCategory,
         'projectPurpose'  => $projectPurpose,
         'categoryLocked'  => $categoryLocked,
-        'askedForName'    => ($leadStep === 'full_name'),
+        'askedForName'    => ($currentStage === 'LEAD_CAPTURE' && $leadStep === 'full_name'),
+        'pendingEmailFix' => $pendingEmailFix,
+        'orgStatus'       => $orgStatus,
+        'phoneDeclined'   => $phoneDeclined,
+        'phoneStatus'     => (string)($prevState['phoneStatus'] ?? 'unknown'),
+        'budgetStatus'    => (string)($prevState['budgetStatus'] ?? 'unknown'),
     ]);
 
     return [

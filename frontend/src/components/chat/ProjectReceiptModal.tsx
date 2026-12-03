@@ -102,7 +102,7 @@ export function buildPrintableReceiptHtml(record: ProjectRequestRecord, sessionT
         </table>
       </section>
       <footer class="doc-footer">
-        <p><strong>Thank you for contacting the RVITian developer team.</strong> Please retain Request ID <strong class="mono">${escapeHtml(referenceId)}</strong> and your tracking token for live status updates.</p>
+        <p><strong>Thank you for contacting the RVITian developer team.</strong> Our team will get in contact with you within a few minutes. Please retain Tracking ID <strong class="mono">${escapeHtml(referenceId)}</strong> and your tracking token to track your live project status anytime.</p>
         <div class="sigs">
           <div><div class="line"></div><span>CLIENT ACKNOWLEDGMENT</span></div>
           <div><div class="line verified">RVIT INTAKE &bull; VERIFIED</div><span>RVIT Engineering Platform Pod Lead</span></div>
@@ -149,6 +149,20 @@ export function buildPrintableReceiptHtml(record: ProjectRequestRecord, sessionT
 </html>`;
 }
 
+/** Triggers an immediate browser download of the official HTML receipt. */
+export function downloadReceiptHtml(record: ProjectRequestRecord, sessionToken: string, copies = 1): void {
+  const htmlContent = buildPrintableReceiptHtml(record, sessionToken, copies);
+  const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `RVIT-Receipt-${record.referenceId}.html`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function ProjectReceiptModal({
   open,
   record,
@@ -193,16 +207,7 @@ export function ProjectReceiptModal({
 
   function handleDownloadHtml() {
     if (!record) return;
-    const htmlContent = buildPrintableReceiptHtml(record, sessionToken, copies);
-    const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `RVIT-Receipt-${referenceId}.html`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    downloadReceiptHtml(record, sessionToken, copies);
   }
 
   return (
@@ -215,14 +220,19 @@ export function ProjectReceiptModal({
       <div className="max-w-4xl mx-auto space-y-4">
         {/* Top Action Bar */}
         <div className="no-print sticky top-2 z-20 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-lg">
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 px-2.5 py-1 text-xs font-bold text-emerald-800 dark:text-emerald-300">
-              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-              SUBMITTED
-            </span>
-            <span className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">
-              Official RVIT Project Request Receipt
-            </span>
+          <div className="flex flex-col gap-0.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 px-2.5 py-1 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                SUBMITTED
+              </span>
+              <span className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">
+                Tracking ID: <strong className="font-mono text-blue-700 dark:text-sky-300">{referenceId}</strong>
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-600 dark:text-slate-400">
+              Use this Tracking ID to track your live project status anytime. Our team will get in contact with you within a few minutes.
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

@@ -1,8 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { CheckCircle2, Mail, MapPin, Phone } from 'lucide-react';
 import { CAREER_TRACKS, COMPANY_META } from '../data/siteData';
+import type { AppRoute } from '../types/rvitians';
 import { validateCareerApplication, type CareerApplicationInput } from '../utils/rvitiansLogic';
 import { withBasePath } from '../utils/basePath';
+import { SectionArtBackdrop } from '../components/SectionArtBackdrop';
+
+interface CareersPageProps {
+  onNavigate?: (route: AppRoute) => void;
+}
 
 interface PublicPositionItem {
   id: string;
@@ -26,7 +32,7 @@ const EMPTY_CAREER_FORM: CareerApplicationInput = {
   websiteHoneypot: '',
 };
 
-export function CareersPage() {
+export function CareersPage({ onNavigate }: CareersPageProps) {
   const [form, setForm] = useState<CareerApplicationInput>(EMPTY_CAREER_FORM);
   const [positions, setPositions] = useState<PublicPositionItem[]>(
     CAREER_TRACKS.map((t) => ({ ...t, applicantsCount: 0, maxApplications: 20, isFull: false })),
@@ -104,8 +110,9 @@ export function CareersPage() {
 
   return (
     <div>
-      <section className="bg-slate-50 dark:bg-[#070B14] border-b border-slate-200 dark:border-slate-800 py-16 bg-architectural-grid">
-        <div className="max-w-7xl mx-auto px-6 space-y-4">
+      <section className="relative overflow-hidden bg-slate-50 dark:bg-[#070B14] border-b border-slate-200 dark:border-slate-800 py-16 sm:py-20">
+        <SectionArtBackdrop variant="careers" />
+        <div className="relative z-10 max-w-7xl mx-auto px-6 space-y-4">
           <p className="font-mono text-xs font-semibold uppercase tracking-widest text-blue-700 dark:text-blue-400">
             Join the RVITians Team
           </p>
@@ -115,6 +122,20 @@ export function CareersPage() {
           <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
             We&apos;re always excited to meet kind, curious engineers and designers who take pride in clean craft, love learning together, and want to build things people genuinely enjoy using.
           </p>
+          <div className="pt-2">
+            <a
+              href={withBasePath('/buildx')}
+              onClick={(e) => {
+                if (onNavigate) {
+                  e.preventDefault();
+                  onNavigate('/buildx');
+                }
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-semibold hover:bg-amber-500/20 transition-colors"
+            >
+              <span>Explore BuildX – Student Freelancing Platform &rarr;</span>
+            </a>
+          </div>
         </div>
       </section>
 

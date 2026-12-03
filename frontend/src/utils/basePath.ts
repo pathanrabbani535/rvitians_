@@ -59,8 +59,11 @@ export function withBasePath(path: string): string {
 
 export function isKnownAppRoute(pathname: string): boolean {
   const stripped = stripBasePath(pathname).split('?')[0].split('#')[0].replace(/\/+$/, '') || '/';
-  const lower = stripped.toLowerCase();
-  if (lower === '/start-project' || lower === '/admin-console') return true;
+  let lower = stripped.toLowerCase();
+  if (lower.endsWith('.php')) {
+    lower = lower.slice(0, -4) || '/';
+  }
+  if (lower === '/index' || lower === '/start-project' || lower === '/admin-console') return true;
   return (VALID_ROUTES as readonly string[]).includes(lower);
 }
 

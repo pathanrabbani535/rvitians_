@@ -38,10 +38,25 @@ $reply = $scoped['reply'];
 $updatedDraft = $scoped['draft'];
 
 // Optional Live AI Integration (OpenRouter or Gemini REST API when key configured)
-if (!$scoped['guardrailTriggered'] && function_exists('curl_init')) {
+$intentNow = (string)($updatedDraft['discoveryState']['intent'] ?? '');
+$stageNow = (string)($updatedDraft['discoveryState']['stage'] ?? '');
+$preserveDeterministicReply = $stageNow === 'LEAD_CAPTURE'
+    || $stageNow === 'ENQUIRY_SUBMISSION'
+    || $stageNow === 'COMPLETED'
+    || in_array($intentNow, [
+        'invalid_email',
+        'invalid_phone',
+        'invalid_name',
+        'confirm_email_typo',
+        'rectify_email',
+        'rectify_phone',
+        'rectify_name',
+        'rectify_org',
+    ], true);
+if (!$scoped['guardrailTriggered'] && !$preserveDeterministicReply && function_exists('curl_init')) {
     $openRouterKey = env_val('OPENROUTER_API_KEY');
     $geminiKey = env_val('GEMINI_API_KEY');
-    $systemPrompt = 'You are Talksy AI (never say RVIT AI), the RVITians Project Communication Assistant. Reply in 1-3 concise, warm sentences. If the user writes in Telugu/Tenglish, reply in natural Tenglish (Romanized Telugu in English letters). If the user writes in Hindi/Hinglish, reply in natural Hinglish (Romanized Hindi in English letters). Never leak reasoning, never invent developer headcount or fixed pricing, and never dump full summaries or tech stacks in chat. Known draft: clientName=' . $updatedDraft['clientName'] . ', projectGoal=' . $updatedDraft['projectGoal'] . ', email=' . $updatedDraft['email'] . ', phone=' . $updatedDraft['phone'];
+    $systemPrompt = 'You are Talksy AI (never say RVIT AI), the RVITians Project Communication Assistant. Reply in 1-3 concise, warm, respectful sentences directly addressing what the user just wrote. Echo and double-check any newly captured details (name, business, phone, email, goal) and invite the user to correct anything if inaccurate. If the user writes in Telugu/Tenglish, reply in natural Telugu/Tenglish respectfully. If the user writes in Hindi/Hinglish, reply in natural Hinglish. Never leak reasoning, never invent developer headcount or fixed pricing, and never claim an enquiry is submitted before confirmation. Current draft: stage=' . ($updatedDraft['discoveryState']['stage'] ?? 'GREETING') . ', leadStep=' . ($updatedDraft['discoveryState']['leadStep'] ?? '') . ', clientName=' . $updatedDraft['clientName'] . ', organization=' . $updatedDraft['organization'] . ', phone=' . $updatedDraft['phone'] . ', email=' . $updatedDraft['email'] . ', projectGoal=' . $updatedDraft['projectGoal'];
 
     if ($openRouterKey !== '') {
         $ch = curl_init('https://openrouter.ai/api/v1/chat/completions');

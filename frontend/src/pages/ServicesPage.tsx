@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, CheckCircle2, Search } from 'lucide-react';
 import { LIFECYCLE_STAGES, SERVICES_DETAILED } from '../data/siteData';
 import type { AppRoute } from '../types/rvitians';
+import { SectionArtBackdrop } from '../components/SectionArtBackdrop';
 
 interface ServicesPageProps {
   initialFocusId?: string;
@@ -35,8 +36,9 @@ export function ServicesPage({ initialFocusId, onNavigate }: ServicesPageProps) 
   return (
     <div>
       {/* Hero */}
-      <section className="bg-slate-50 dark:bg-[#070B14] border-b border-slate-200 dark:border-slate-800 py-16 bg-architectural-grid">
-        <div className="max-w-7xl mx-auto px-6 space-y-4">
+      <section className="relative overflow-hidden bg-slate-50 dark:bg-[#070B14] border-b border-slate-200 dark:border-slate-800 py-16 sm:py-20">
+        <SectionArtBackdrop variant="foundations" />
+        <div className="relative z-10 max-w-7xl mx-auto px-6 space-y-4">
           <p className="font-mono text-xs font-medium text-blue-700 dark:text-blue-400">
             How We Can Help
           </p>

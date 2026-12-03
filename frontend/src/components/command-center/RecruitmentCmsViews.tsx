@@ -4,6 +4,7 @@ import { SocialBrandIcon } from '../FloatingShareMenu';
 import type { SocialLinkItem, SocialPlatformId } from '../../types/rvitians';
 import { getVisibleSocialLinks, validateSocialLinks } from '../../utils/rvitiansLogic';
 import type { CcCareerRecord } from '../../utils/commandCenterLogic';
+import type { BuildXChallenge, BuildXWinner } from '../../pages/BuildXPage';
 import type {
   CcCompanyInfo,
   CcFaqItem,
@@ -898,7 +899,6 @@ export function PositionsView({ onNotify, onRefreshBootstrap, onAuthLost }: CcSh
 }
 
 // ============================================================================
-// 3. Portfolio Projects CMS
 // ============================================================================
 export function PortfolioView({ onNotify, onRefreshBootstrap, onAuthLost, onNavigateView, focusRef, onClearFocus }: CcSharedViewProps) {
   const [items, setItems] = useState<CcPortfolioItem[]>([]);
@@ -1430,7 +1430,6 @@ export function PortfolioView({ onNotify, onRefreshBootstrap, onAuthLost, onNavi
 }
 
 // ============================================================================
-// 4. Services CMS
 // ============================================================================
 export function ServicesView({ onNotify, onAuthLost }: CcSharedViewProps) {
   const [items, setItems] = useState<CcServiceItem[]>([]);
@@ -1599,7 +1598,6 @@ export function ServicesView({ onNotify, onAuthLost }: CcSharedViewProps) {
 }
 
 // ============================================================================
-// 5. FAQs CMS
 // ============================================================================
 export function FaqsView({ onNotify, onAuthLost }: CcSharedViewProps) {
   const [items, setItems] = useState<CcFaqItem[]>([]);
@@ -1856,7 +1854,6 @@ export function FaqsView({ onNotify, onAuthLost }: CcSharedViewProps) {
 }
 
 // ============================================================================
-// 6. Company Information
 // ============================================================================
 export function CompanyInfoView({ onNotify, onAuthLost }: CcSharedViewProps) {
   const [info, setInfo] = useState<CcCompanyInfo | null>(null);
@@ -2405,6 +2402,395 @@ export function ProductsView({ onNotify, onAuthLost }: CcSharedViewProps) {
                 value={editing.deploymentApproach || ''}
                 onChange={(e) => setEditing({ ...editing, deploymentApproach: e.target.value })}
               />
+            </div>
+          </form>
+        )}
+      </CcModal>
+    </div>
+  );
+}
+
+// ============================================================================
+// 10. BuildX Challenges, Prizes & Winners CMS
+// ============================================================================
+export function BuildXChallengesView({ onNotify, onAuthLost }: CcSharedViewProps) {
+  const [items, setItems] = useState<BuildXChallenge[]>([]);
+  const [editing, setEditing] = useState<Partial<BuildXChallenge> | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    const res = await ccFetch<{ challenges: BuildXChallenge[] }>('/api/rvit/cc/buildx/challenges');
+    if (res.status === 401) {
+      onAuthLost();
+      return;
+    }
+    if (res.ok) setItems(res.data.challenges || []);
+  }, [onAuthLost]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!editing?.title?.trim() || !editing?.description?.trim() || busy) return;
+    setBusy(true);
+    const url = editing.id
+      ? `/api/rvit/cc/buildx/challenges/${encodeURIComponent(editing.id)}`
+      : '/api/rvit/cc/buildx/challenges';
+    const res = await ccFetch<{ challenges?: BuildXChallenge[] }>(url, {
+      method: editing.id ? 'PATCH' : 'POST',
+      body: JSON.stringify(editing),
+    });
+    setBusy(false);
+    if (!res.ok) {
+      onNotify(res.data.error || 'Failed to save BuildX challenge.', 'error');
+      return;
+    }
+    if (res.data.challenges) {
+      setItems(res.data.challenges);
+    } else {
+      await load();
+    }
+    setEditing(null);
+    onNotify('BuildX challenge saved.', 'success');
+  }
+
+  async function remove(ch: BuildXChallenge) {
+    if (busy || !window.confirm(`Delete "${ch.title}"?`)) return;
+    setBusy(true);
+    const res = await ccFetch<{ challenges?: BuildXChallenge[] }>(
+      `/api/rvit/cc/buildx/challenges/${encodeURIComponent(ch.id)}`,
+      { method: 'DELETE' },
+    );
+    setBusy(false);
+    if (!res.ok) {
+      onNotify(res.data.error || 'Failed to delete challenge.', 'error');
+      return;
+    }
+    if (res.data.challenges) {
+      setItems(res.data.challenges);
+    } else {
+      setItems((prev) => prev.filter((item) => item.id !== ch.id));
+    }
+    onNotify(`Deleted "${ch.title}".`, 'success');
+  }
+
+  function addWinnerRow() {
+    if (!editing) return;
+    const next: BuildXWinner[] = [
+      ...(editing.winners || []),
+      { rank: '1st Place', winnerName: '', members: '', rollNumbers: '', projectSummary: '', prizeWon: editing.prizePool || '', liveUrl: '', repoUrl: '' },
+    ];
+    setEditing({ ...editing, winners: next });
+  }
+
+  function updateWinner(idx: number, patch: Partial<BuildXWinner>) {
+    if (!editing) return;
+    const next = (editing.winners || []).map((w, i) => (i === idx ? { ...w, ...patch } : w));
+    setEditing({ ...editing, winners: next });
+  }
+
+  function removeWinner(idx: number) {
+    if (!editing) return;
+    setEditing({ ...editing, winners: (editing.winners || []).filter((_, i) => i !== idx) });
+  }
+
+  return (
+    <div>
+      <div className="cc-view-head">
+        <div>
+          <h1 className="cc-view-title">BuildX Challenges &amp; Winners</h1>
+          <p className="cc-view-sub">Publish challenges, prize pools, judging criteria, and verified winner details shown on /buildx.</p>
+        </div>
+        <button
+          type="button"
+          className="cc-btn cc-btn-primary"
+          onClick={() =>
+            setEditing({
+              title: '',
+              domainCategory: 'Full-Stack Web & SaaS',
+              department: 'RVIT Autonomous, Guntur',
+              status: 'open',
+              submissionDeadline: '',
+              teamSize: '1-4 Members',
+              prizePool: '₹10,000 Cash + Award',
+              opportunityNote: 'Direct paid internship opportunity & RVITians team callback',
+              description: '',
+              requirements: [],
+              criteria: [
+                { name: 'Code Architecture', weight: 25 },
+                { name: 'Innovation & Problem Solving', weight: 25 },
+                { name: 'UI/UX Polish', weight: 25 },
+                { name: 'Live Deployment', weight: 25 },
+              ],
+              winners: [],
+            })
+          }
+        >
+          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>New Challenge</span>
+        </button>
+      </div>
+
+      <div className="cc-panel">
+        <div className="cc-table-wrap">
+          <table className="cc-table">
+            <thead>
+              <tr>
+                <th>Challenge</th>
+                <th>Domain</th>
+                <th>Deadline</th>
+                <th>Prize Pool</th>
+                <th>Winners</th>
+                <th>Status</th>
+                <th className="num">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((ch) => (
+                <tr key={ch.id}>
+                  <td>
+                    <strong>{ch.title}</strong>
+                    <div className="cc-meta-line">{ch.department}</div>
+                  </td>
+                  <td>{ch.domainCategory}</td>
+                  <td>{ch.submissionDeadline || '—'}</td>
+                  <td>{ch.prizePool || '—'}</td>
+                  <td>
+                    <span className="cc-state cc-state-neutral">{ch.winners.length} winner(s)</span>
+                  </td>
+                  <td>
+                    <CcStatusBadge status={ch.status} />
+                  </td>
+                  <td className="num">
+                    <div style={{ display: 'inline-flex', gap: 6 }}>
+                      <button type="button" className="cc-btn cc-btn-sm" onClick={() => setEditing(ch)}>
+                        Edit / Winners
+                      </button>
+                      <button type="button" className="cc-btn cc-btn-sm cc-btn-danger" disabled={busy} onClick={() => void remove(ch)}>
+                        Delete
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <CcModal
+        open={Boolean(editing)}
+        title={editing?.id ? `Edit ${editing.title}` : 'Create BuildX Challenge'}
+        onClose={() => setEditing(null)}
+        footer={
+          <>
+            <button type="button" className="cc-btn" onClick={() => setEditing(null)}>
+              Cancel
+            </button>
+            <button type="submit" form="bx-ch-form" className="cc-btn cc-btn-primary" disabled={busy}>
+              Save Challenge
+            </button>
+          </>
+        }
+      >
+        {editing && (
+          <form id="bx-ch-form" onSubmit={(e) => void save(e)}>
+            <div className="cc-field">
+              <label htmlFor="bx-title">Challenge Title</label>
+              <input
+                id="bx-title"
+                required
+                className="cc-input"
+                value={editing.title || ''}
+                onChange={(e) => setEditing({ ...editing, title: e.target.value })}
+              />
+            </div>
+            <div className="cc-form-grid">
+              <div className="cc-field">
+                <label htmlFor="bx-domain">Domain Category</label>
+                <select
+                  id="bx-domain"
+                  className="cc-select"
+                  value={editing.domainCategory || 'Full-Stack Web & SaaS'}
+                  onChange={(e) => setEditing({ ...editing, domainCategory: e.target.value })}
+                >
+                  <option value="Full-Stack Web & SaaS">Full-Stack Web &amp; SaaS</option>
+                  <option value="AI / ML & Intelligence">AI / ML &amp; Intelligence</option>
+                  <option value="VLSI, IoT & Hardware">VLSI, IoT &amp; Hardware</option>
+                  <option value="UI/UX & Product Design">UI/UX &amp; Product Design</option>
+                </select>
+              </div>
+              <div className="cc-field">
+                <label htmlFor="bx-status">Status</label>
+                <select
+                  id="bx-status"
+                  className="cc-select"
+                  value={editing.status || 'open'}
+                  onChange={(e) => setEditing({ ...editing, status: e.target.value as BuildXChallenge['status'] })}
+                >
+                  <option value="upcoming">Upcoming</option>
+                  <option value="open">Open</option>
+                  <option value="completed">Completed</option>
+                  <option value="archived">Archived</option>
+                </select>
+              </div>
+            </div>
+            <div className="cc-form-grid">
+              <div className="cc-field">
+                <label htmlFor="bx-deadline">Submission Deadline</label>
+                <input
+                  id="bx-deadline"
+                  className="cc-input"
+                  placeholder="August 8, 2026"
+                  value={editing.submissionDeadline || ''}
+                  onChange={(e) => setEditing({ ...editing, submissionDeadline: e.target.value })}
+                />
+              </div>
+              <div className="cc-field">
+                <label htmlFor="bx-team">Team Size</label>
+                <input
+                  id="bx-team"
+                  className="cc-input"
+                  value={editing.teamSize || ''}
+                  onChange={(e) => setEditing({ ...editing, teamSize: e.target.value })}
+                />
+              </div>
+            </div>
+            <div className="cc-form-grid">
+              <div className="cc-field">
+                <label htmlFor="bx-prize">Prize Pool</label>
+                <input
+                  id="bx-prize"
+                  className="cc-input"
+                  placeholder="₹10,000 Cash + Award"
+                  value={editing.prizePool || ''}
+                  onChange={(e) => setEditing({ ...editing, prizePool: e.target.value })}
+                />
+              </div>
+              <div className="cc-field">
+                <label htmlFor="bx-opp">Opportunity / Internship Note</label>
+                <input
+                  id="bx-opp"
+                  className="cc-input"
+                  value={editing.opportunityNote || ''}
+                  onChange={(e) => setEditing({ ...editing, opportunityNote: e.target.value })}
+                />
+              </div>
+            </div>
+            <div className="cc-field">
+              <label htmlFor="bx-desc">Description</label>
+              <textarea
+                id="bx-desc"
+                required
+                rows={3}
+                className="cc-textarea"
+                value={editing.description || ''}
+                onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+              />
+            </div>
+            <div className="cc-field">
+              <label htmlFor="bx-reqs">Requirements (one per line)</label>
+              <textarea
+                id="bx-reqs"
+                rows={4}
+                className="cc-textarea"
+                value={(editing.requirements || []).join('\n')}
+                onChange={(e) =>
+                  setEditing({
+                    ...editing,
+                    requirements: e.target.value
+                      .split('\n')
+                      .map((s) => s.trim())
+                      .filter(Boolean),
+                  })
+                }
+              />
+            </div>
+
+            <div style={{ borderTop: '1px solid var(--cc-border)', paddingTop: 12, marginTop: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <strong style={{ fontSize: 13 }}>Winners &amp; Details ({(editing.winners || []).length})</strong>
+                <button type="button" className="cc-btn cc-btn-sm cc-btn-primary" onClick={addWinnerRow}>
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Add Winner</span>
+                </button>
+              </div>
+              {(editing.winners || []).map((w, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    border: '1px solid var(--cc-border)',
+                    borderRadius: 8,
+                    padding: 10,
+                    marginBottom: 10,
+                    display: 'grid',
+                    gap: 8,
+                  }}
+                >
+                  <div className="cc-form-grid">
+                    <input
+                      className="cc-input"
+                      placeholder="Rank (e.g. 1st Place)"
+                      value={w.rank}
+                      onChange={(e) => updateWinner(idx, { rank: e.target.value })}
+                    />
+                    <input
+                      className="cc-input"
+                      placeholder="Winner / Team Name"
+                      value={w.winnerName}
+                      onChange={(e) => updateWinner(idx, { winnerName: e.target.value })}
+                    />
+                  </div>
+                  <div className="cc-form-grid">
+                    <input
+                      className="cc-input"
+                      placeholder="Team Members (names)"
+                      value={w.members || ''}
+                      onChange={(e) => updateWinner(idx, { members: e.target.value })}
+                    />
+                    <input
+                      className="cc-input"
+                      placeholder="Roll Numbers / IDs"
+                      value={w.rollNumbers || ''}
+                      onChange={(e) => updateWinner(idx, { rollNumbers: e.target.value })}
+                    />
+                  </div>
+                  <div className="cc-form-grid">
+                    <input
+                      className="cc-input"
+                      placeholder="Prize Won (e.g. ₹10,000 + Internship)"
+                      value={w.prizeWon || ''}
+                      onChange={(e) => updateWinner(idx, { prizeWon: e.target.value })}
+                    />
+                    <input
+                      className="cc-input"
+                      placeholder="Live Demo URL (optional)"
+                      value={w.liveUrl || ''}
+                      onChange={(e) => updateWinner(idx, { liveUrl: e.target.value })}
+                    />
+                  </div>
+                  <input
+                    className="cc-input"
+                    placeholder="GitHub Repo URL (optional)"
+                    value={w.repoUrl || ''}
+                    onChange={(e) => updateWinner(idx, { repoUrl: e.target.value })}
+                  />
+                  <textarea
+                    rows={2}
+                    className="cc-textarea"
+                    placeholder="Winning project summary / highlights..."
+                    value={w.projectSummary || ''}
+                    onChange={(e) => updateWinner(idx, { projectSummary: e.target.value })}
+                  />
+                  <div>
+                    <button type="button" className="cc-btn cc-btn-sm cc-btn-danger" onClick={() => removeWinner(idx)}>
+                      Remove Winner
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           </form>
         )}

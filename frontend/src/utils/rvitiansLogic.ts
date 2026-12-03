@@ -49,8 +49,8 @@ export const EMPTY_PROJECT_DRAFT: ScopedProjectDraft = {
   projectTitle: '',
   projectType: '',
   projectGoal: '',
-  recommendedService: 'Custom Software Development',
-  recommendedPlatform: 'RVITians OpsSuite',
+  recommendedService: '',
+  recommendedPlatform: '',
   features: [],
   additionalRequirements: '',
   attachments: [],
@@ -66,6 +66,7 @@ export const VALID_ROUTES: readonly AppRoute[] = [
   '/solutions',
   '/products',
   '/portfolio',
+  '/buildx',
   '/careers',
   '/contact',
   '/chat',
@@ -78,7 +79,13 @@ export const VALID_ROUTES: readonly AppRoute[] = [
 
 export function normalizeRoutePath(pathname: string): AppRoute {
   const clean = pathname.split('?')[0].split('#')[0].replace(/\/+$/, '') || '/';
-  const lower = clean.toLowerCase();
+  let lower = clean.toLowerCase();
+  if (lower.endsWith('.php')) {
+    lower = lower.slice(0, -4) || '/';
+  }
+  if (lower === '/index') {
+    return '/';
+  }
   if (lower === '/start-project') {
     return '/chat';
   }
@@ -406,7 +413,9 @@ const NON_NAME_WORDS = new Set([
   'your', 'yours', 'nothing', 'something', 'anything', 'everything', 'cool', 'nice',
   'awesome', 'well', 'bad', 'same', 'much', 'more', 'less', 'too', 'only', 'now',
   'then', 'later', 'today', 'tomorrow', 'maybe', 'probably', 'tell', 'show', 'give',
-  'explain', 'check', 'test', 'testing', 'ela', 'unnav', 'unnavu', 'unnaru',
+  'explain', 'check', 'test', 'testing', 'hru', 'hr', 'hw', 'wyd', 'wbu', 'nm', 'thx', 'ty', 'pls', 'plz',
+  'idk', 'brb', 'lol', 'omg', 'kk', 'hmm', 'gm', 'gn', 'ge', 'ga', 'haha', 'hehe', 'yo', 'asdf', 'qwerty',
+  'abc', 'xyz', 'none', 'na', 'null', 'ela', 'unnav', 'unnavu', 'unnaru',
   'bagunnava', 'bagunna', 'bagunnara', 'em', 'cheppu', 'cheppandi', 'kya', 'haal',
   'kaise', 'ho', 'theek', 'thik', 'sab', 'badhiya', 'mast',
   'chesanu', 'chestanu', 'anali', 'adi', 'idi', 'kani', 'koni', 'konchem',
@@ -470,7 +479,37 @@ function isValidPhoneCandidate(raw: string): boolean {
   const trimmed = raw.trim();
   if (/^(?:19|20)\d{2}\s*[-–/]\s*(?:19|20)\d{2}$/.test(trimmed)) return false;
   const digits = trimmed.replace(/\D/g, '');
-  return digits.length >= 7 && digits.length <= 15;
+  if (digits.length < 7 || digits.length > 15) return false;
+  // Reject obvious fake/placeholder repeated single-digit numbers (e.g., 0000000000, 1111111111)
+  if (/^(\d)\1{6,}$/.test(digits)) return false;
+  return true;
+}
+
+const COMMON_EMAIL_DOMAIN_FIXES: Record<string, string> = {
+  'gmial.com': 'gmail.com',
+  'gmal.com': 'gmail.com',
+  'gamil.com': 'gmail.com',
+  'gnail.com': 'gmail.com',
+  'gmaill.com': 'gmail.com',
+  'gmail.con': 'gmail.com',
+  'gmail.co': 'gmail.com',
+  'yaho.com': 'yahoo.com',
+  'yahooo.com': 'yahoo.com',
+  'yahoo.con': 'yahoo.com',
+  'outlok.com': 'outlook.com',
+  'outlook.con': 'outlook.com',
+  'hotmal.com': 'hotmail.com',
+  'hotmail.con': 'hotmail.com',
+};
+
+export function suggestEmailDomainFix(email: string): string | null {
+  const atIdx = email.lastIndexOf('@');
+  if (atIdx <= 0) return null;
+  const local = email.slice(0, atIdx);
+  const domain = email.slice(atIdx + 1).toLowerCase();
+  const fixedDomain = COMMON_EMAIL_DOMAIN_FIXES[domain];
+  if (!fixedDomain) return null;
+  return `${local}@${fixedDomain}`;
 }
 
 export function extractValidPhoneFromMessage(msg: string): string {
@@ -839,7 +878,7 @@ export function extractOrganizationFromMessage(
       confirmedRequirements: Array.from(confirmedReqs),
       summaryShown,
       summaryConfirmed,
-      askedForName: Boolean(prevState.askedForName || leadStep === 'full_name'),
+      askedForName: Boolean(currentStage === 'LEAD_CAPTURE' && leadStep === 'full_name'),
       leadStep,
       readyToConfirmEnquiry,
       submissionStatus: prevState.submissionStatus || 'idle',
@@ -1097,7 +1136,7 @@ export function extractOrganizationFromMessage(
           }
           // Handle casual banter / small talk / unrelated acknowledgments cleanly without forcing a form or resetting state
           const isSmallTalkHowAreYou =
-              /^(?:how\s+(?:r|are)\s+(?:u|you)|how['’]?s\s+it\s+going|how\s+do\s+you\s+do|what['’]?s\s+up|wassup|sup|ela\s+unnavu?|bagunnava|bagunnara|kaise\s+ho|kya\s+haal(?:\s+hai)?)[?!.\s]*$/i.test(
+              /^(?:hru|hr\s*u|hw\s*r\s*u|how\s+(?:r|are)\s+(?:u|you)|how['’]?s\s+it\s+going|how\s+do\s+you\s+do|what['’]?s\s+up|wassup|sup|wyd|wbu|ela\s+unnavu?|bagunnava|bagunnara|kaise\s+ho|kya\s+haal(?:\s+hai)?)[?!.\s]*$/i.test(
                 lower.trim(),
               );
             if (isSmallTalkHowAreYou) {
@@ -1185,19 +1224,73 @@ export function extractOrganizationFromMessage(
                 };
               }
 
+              // Handle pending email typo confirmation ("yes" / "fix" vs "keep")
+              let pendingEmailFix: string | undefined = prevState.pendingEmailFix;
+              if (pendingEmailFix) {
+                if (/^(?:yes|yeah|yep|fix|correct|ok|okay|sure|update|change|avunu|అవును|సరే)\b/i.test(lower.trim())) {
+                  next.email = pendingEmailFix;
+                  correctionAck =
+                    activeLang === 'te'
+                      ? `సరే అండి — మీ ఇమెయిల్‌ను **${pendingEmailFix}** గా సరిదిద్దాము. `
+                      : `Updated! I've rectified your email to **${pendingEmailFix}**. `;
+                  pendingEmailFix = undefined;
+                } else if (/^(?:no|keep|as is|original|same|kaadu|వద్దు)\b/i.test(lower.trim())) {
+                  correctionAck =
+                    activeLang === 'te'
+                      ? `సరే అండి — **${next.email}** ని అలాగే ఉంచాము. `
+                      : `Understood — keeping **${next.email}** as entered. `;
+                  pendingEmailFix = undefined;
+                }
+              }
+
+              const prevEmail = next.email;
+              const prevPhone = next.phone;
+              const prevOrg = next.organization;
+              const prevName = next.clientName;
+              const hasCorrectionIntent = /\b(?:change|update|edit|fix|rectify|correct|wrong|incorrect|mistake|typo|actually|sorry|instead)\b/i.test(lower);
+              const rectifiedNotes: string[] = [];
+
               // Extract email
               const emailMatch = msg.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
               if (emailMatch) {
-                next.email = emailMatch[0];
+                const candidateEmail = emailMatch[0];
+                const suggestedFix = suggestEmailDomainFix(candidateEmail);
+                next.email = candidateEmail;
+                pendingEmailFix = undefined;
+                if (suggestedFix && suggestedFix.toLowerCase() !== candidateEmail.toLowerCase()) {
+                  next.discoveryState = buildDiscoveryState({ intent: 'confirm_email_typo', pendingEmailFix: suggestedFix });
+                  const typoReply =
+                    activeLang === 'te'
+                      ? `నేను **${candidateEmail}** నమోదు చేశాను — బహుశా మీరు **${suggestedFix}** అని టైప్ చేయాలనుకున్నారా? సరిదిద్దాలంటే **yes** అని, అలాగే ఉంచాలంటే **keep** అని రిప్లై ఇవ్వగలరు.`
+                      : `I noted **${candidateEmail}** — did you mean **${suggestedFix}**? Reply **yes** to fix it, **keep** to keep it as-is, or share the correct email address.`;
+                  return {
+                    reply: enforceRespectfulReply(typoReply, activeLang),
+                    draft: next,
+                    readyToSubmit: false,
+                    guardrailTriggered: false,
+                    suggestedReplies: ['Yes, fix it', 'Keep as entered'],
+                  };
+                }
+                if (prevEmail && prevEmail.toLowerCase() !== candidateEmail.toLowerCase()) {
+                  rectifiedNotes.push(activeLang === 'te' ? `ఇమెయిల్ (**${candidateEmail}**)` : `email (**${candidateEmail}**)`);
+                }
               }
 
-              // Invalid email attempt notice
-              if (msg.includes('@') && !emailMatch && (!next.email || currentStage === 'LEAD_CAPTURE')) {
+              // Invalid email attempt notice (with '@' anywhere, or missing '@' during LEAD_CAPTURE email step)
+              const isEmailStepInvalid =
+                currentStage === 'LEAD_CAPTURE' &&
+                leadStep === 'email' &&
+                !emailMatch &&
+                !pendingEmailFix &&
+                !msg.includes('?') &&
+                !/^(?:yes|yeah|yep|fix|correct|ok|okay|sure|no|keep|next|confirm|confirmed|avunu|సరే)$/i.test(lower.trim()) &&
+                !hasCorrectionIntent;
+              if ((msg.includes('@') && !emailMatch && (!next.email || currentStage === 'LEAD_CAPTURE')) || isEmailStepInvalid) {
                 const badEmailReply =
                   activeLang === 'te'
-                    ? 'క్షమించండి అండి, ఆ **ఇమెయిల్ అడ్రస్** సరైన ఫార్మాట్‌లో లేనట్లుంది (ఉదా: name@example.com). దయచేసి మరొకసారి చెక్ చేసి ఇవ్వగలరా?'
-                    : 'That does not look like a complete email address yet (for example, name@company.com). Could you please double-check and share it again?';
-                next.discoveryState = buildDiscoveryState({ intent: 'invalid_email' });
+                    ? `"${msg}" అనేది సరైన **ఇమెయిల్ అడ్రస్** ఫార్మాట్‌లో లేదు (ఉదా: name@example.com). దయచేసి మరొకసారి చెక్ చేసి సరైన ఇమెయిల్ ఇవ్వగలరా?`
+                    : `"${msg}" does not look like a valid email address (for example, **name@company.com**). Could you please double-check and share a valid email?`;
+                next.discoveryState = buildDiscoveryState({ intent: 'invalid_email', pendingEmailFix: undefined });
                 return {
                   reply: enforceRespectfulReply(badEmailReply, activeLang),
                   draft: next,
@@ -1207,22 +1300,30 @@ export function extractOrganizationFromMessage(
                 };
               }
 
-                // Extract phone (strip email first, validate 7-15 digits & exclude year ranges)
+                // Extract phone (strip email first, validate 7-15 digits & reject repeated dummy digits)
                 const extractedPhone = extractValidPhoneFromMessage(msg);
-                if (extractedPhone && (!next.phone || /\b(?:phone|mobile|cell|whatsapp|number|reach\s+me|call\s+me)\b/i.test(msg))) {
+                if (
+                  extractedPhone &&
+                  (!next.phone || hasCorrectionIntent || /\b(?:phone|mobile|cell|whatsapp|number|reach\s+me|call\s+me)\b/i.test(msg))
+                ) {
+                  if (prevPhone && prevPhone !== extractedPhone) {
+                    rectifiedNotes.push(activeLang === 'te' ? `ఫోన్ నంబర్ (**${extractedPhone}**)` : `phone (**${extractedPhone}**)`);
+                  }
                   next.phone = extractedPhone;
                 } else if (
                   currentStage === 'LEAD_CAPTURE' &&
                   leadStep === 'phone' &&
                   !extractedPhone &&
-                  /\d{3,}/.test(msg) &&
-                  !emailMatch
+                  !emailMatch &&
+                  !msg.includes('?') &&
+                  !hasCorrectionIntent &&
+                  (/\d{3,}/.test(msg) || (msg.trim().length >= 2 && !/^(?:ok|okay|yes|no|next|skip|hello|hi)$/i.test(lower.trim())))
                 ) {
                   const badPhoneReply =
                     activeLang === 'te'
-                      ? 'క్షమించండి అండి, అది సరైన **ఫోన్ నంబర్** లాగా లేదు (కనీసం 10 అంకెలు అవసరం). దయచేసి మీ సరైన ఫోన్ నంబర్ ఇవ్వగలరా?'
-                      : 'That does not look like a valid phone number (7 to 15 digits required). Could you please share a valid phone number?';
-                  next.discoveryState = buildDiscoveryState({ intent: 'invalid_phone' });
+                      ? `"${msg}" సరైన **ఫోన్ నంబర్** లాగా లేదు (7 నుండి 15 అంకెలు అవసరం, ఉదా: +91 98765 43210). దయచేసి మీ సరైన ఫోన్ నంబర్ ఇవ్వగలరా?`
+                      : `"${msg}" does not look like a valid phone number (7 to 15 real digits required, e.g., **+91 98765 43210**). Could you please double-check and share a valid phone number?`;
+                  next.discoveryState = buildDiscoveryState({ intent: 'invalid_phone', pendingEmailFix: undefined });
                   return {
                     reply: enforceRespectfulReply(badPhoneReply, activeLang),
                     draft: next,
@@ -1237,18 +1338,124 @@ export function extractOrganizationFromMessage(
                 const extractedOrg = extractOrganizationFromMessage(msg, { allowStandalone: allowStandaloneOrg });
                 if (
                   extractedOrg &&
-                  (!next.organization || /\b(?:company|organization|organisation|brand|business|startup)\s+(?:name\s+)?(?:is|:)\b/i.test(msg))
+                  (!next.organization ||
+                    hasCorrectionIntent ||
+                    /\b(?:company|organization|organisation|brand|business|startup)\s+(?:name\s+)?(?:is|:|to)\b/i.test(msg))
                 ) {
-                    next.organization = extractedOrg;
+                  if (prevOrg && prevOrg !== extractedOrg) {
+                    rectifiedNotes.push(activeLang === 'te' ? `వ్యాపారం/సంస్థ (**${extractedOrg}**)` : `business (**${extractedOrg}**)`);
                   }
+                  next.organization = extractedOrg;
+                }
 
                   // Extract client name cleanly (never accept standalone outside lead full_name or askedForName)
                   const allowStandaloneName =
                     !next.clientName &&
                     ((currentStage === 'LEAD_CAPTURE' && leadStep === 'full_name') || Boolean(prevState.askedForName));
                   const extractedName = extractClientNameFromMessage(msg, { allowStandalone: allowStandaloneName });
-                  if (extractedName && (!next.clientName || /\bmy\s+name\s+is\b/i.test(msg))) {
+                  if (
+                    extractedName &&
+                    (!next.clientName ||
+                      hasCorrectionIntent ||
+                      /\b(?:my\s+name\s+is|change\s+(?:my\s+)?name|update\s+(?:my\s+)?name|name\s+to)\b/i.test(msg))
+                  ) {
+                    if (prevName && prevName !== extractedName) {
+                      rectifiedNotes.push(activeLang === 'te' ? `పేరు (**${extractedName}**)` : `name (**${extractedName}**)`);
+                    }
                     next.clientName = extractedName;
+                  } else if (
+                    currentStage === 'LEAD_CAPTURE' &&
+                    leadStep === 'full_name' &&
+                    !next.clientName &&
+                    !emailMatch &&
+                    !extractedPhone &&
+                    !msg.includes('?') &&
+                    !hasCorrectionIntent &&
+                    msg.trim().length >= 1
+                  ) {
+                    const badNameReply =
+                      activeLang === 'te'
+                        ? `"${msg}" అనేది పూర్తి పేరులాగా కనిపించడం లేదు. దయచేసి మీ **పూర్తి పేరు** అక్షరాలతో చెప్పగలరా (ఉదా: రవి కుమార్ / Ravi Kumar)?`
+                        : `"${msg}" doesn't look like a full name — please share your **full name** using letters (for example, **Ravi Kumar**).`;
+                    next.discoveryState = buildDiscoveryState({ intent: 'invalid_name', pendingEmailFix: undefined });
+                    return {
+                      reply: enforceRespectfulReply(badNameReply, activeLang),
+                      draft: next,
+                      readyToSubmit: false,
+                      guardrailTriggered: false,
+                      suggestedReplies: [],
+                    };
+                  }
+
+                  // Handle explicit correction requests WITHOUT a new value ("my email is wrong", "change phone", "edit name", "wrong company")
+                  if (hasCorrectionIntent && rectifiedNotes.length === 0 && !emailMatch && !extractedPhone) {
+                    if (/\b(?:email|mail)\b/i.test(lower)) {
+                      next.email = '';
+                      next.discoveryState = buildDiscoveryState({ stage: 'LEAD_CAPTURE', leadStep: 'email', intent: 'rectify_email', pendingEmailFix: undefined });
+                      const fixEmailPrompt =
+                        activeLang === 'te'
+                          ? 'తప్పకుండా అండి! దయచేసి మీ సరైన **ఇమెయిల్ అడ్రస్** (Email Address) చెప్పగలరా?'
+                          : "No problem! Please share the corrected **email address** and I'll update it right away.";
+                      return {
+                        reply: enforceRespectfulReply(fixEmailPrompt, activeLang),
+                        draft: next,
+                        readyToSubmit: false,
+                        guardrailTriggered: false,
+                        suggestedReplies: [],
+                      };
+                    }
+                    if (/\b(?:phone|mobile|cell|whatsapp|number)\b/i.test(lower)) {
+                      next.phone = '';
+                      next.discoveryState = buildDiscoveryState({ stage: 'LEAD_CAPTURE', leadStep: 'phone', intent: 'rectify_phone', pendingEmailFix: undefined });
+                      const fixPhonePrompt =
+                        activeLang === 'te'
+                          ? 'తప్పకుండా అండి! దయచేసి మీ సరైన **ఫోన్ నంబర్** చెప్పగలరా?'
+                          : "No problem! Please share your corrected **phone number** (7–15 digits) and I'll update it.";
+                      return {
+                        reply: enforceRespectfulReply(fixPhonePrompt, activeLang),
+                        draft: next,
+                        readyToSubmit: false,
+                        guardrailTriggered: false,
+                        suggestedReplies: [],
+                      };
+                    }
+                    if (/\b(?:my\s+name|full\s+name|client\s+name|name)\b/i.test(lower) && !/\b(?:company|business|organization|org|project)\s+name\b/i.test(lower)) {
+                      next.clientName = '';
+                      next.discoveryState = buildDiscoveryState({ stage: 'LEAD_CAPTURE', leadStep: 'full_name', intent: 'rectify_name', askedForName: true, pendingEmailFix: undefined });
+                      const fixNamePrompt =
+                        activeLang === 'te'
+                          ? 'తప్పకుండా అండి! దయచేసి మీ సరైన **పూర్తి పేరు** చెప్పగలరా?'
+                          : "No problem! Please share your corrected **full name** and I'll update it.";
+                      return {
+                        reply: enforceRespectfulReply(fixNamePrompt, activeLang),
+                        draft: next,
+                        readyToSubmit: false,
+                        guardrailTriggered: false,
+                        suggestedReplies: [],
+                      };
+                    }
+                    if (/\b(?:company|business|organization|organisation|org|brand|startup)\b/i.test(lower)) {
+                      next.organization = '';
+                      next.discoveryState = buildDiscoveryState({ stage: 'LEAD_CAPTURE', leadStep: 'business_name', intent: 'rectify_org', pendingEmailFix: undefined });
+                      const fixOrgPrompt =
+                        activeLang === 'te'
+                          ? 'తప్పకుండా అండి! దయచేసి మీ సరైన **వ్యాపారం లేదా కంపెనీ పేరు** చెప్పగలరా (లేదా "Personal Project")?'
+                          : 'No problem! Please share your corrected **business or company name** (or reply "Personal Project").';
+                      return {
+                        reply: enforceRespectfulReply(fixOrgPrompt, activeLang),
+                        draft: next,
+                        readyToSubmit: false,
+                        guardrailTriggered: false,
+                        suggestedReplies: [],
+                      };
+                    }
+                  }
+
+                  if (rectifiedNotes.length > 0) {
+                    correctionAck +=
+                      activeLang === 'te'
+                        ? `సరిదిద్దాము — ${rectifiedNotes.join(', ')} అప్‌డేట్ చేయబడింది. `
+                        : `Updated! I've rectified your ${rectifiedNotes.join(' and ')}. `;
                   }
 
                   // Extract optional projectTitle ("project called X" / "app called X" / "website for X")
@@ -1708,7 +1915,7 @@ export function extractOrganizationFromMessage(
                                   const hasPhone = Boolean(next.phone.trim());
                                   const hasEmail = Boolean(next.email.trim());
                                   const allLeadFieldsDone = hasFullName && hasBusinessName && hasPhone && hasEmail;
-                                  const legacyMinimalReady = Boolean(hasFullName && (hasPhone || hasEmail) && hasProjectScope);
+                                  const legacyMinimalReady = Boolean(hasFullName && hasEmail && hasProjectScope);
 
                                   if (prevStage === 'COMPLETED') {
                                     currentStage = 'COMPLETED';
@@ -1871,53 +2078,58 @@ export function extractOrganizationFromMessage(
                                             if (activeLang === 'te') {
                                               reply =
                                                 teluguStyle === 'transliteration'
-                                                  ? `Dhanyavadalu, **${next.clientName}** garu! Thadupari, dayachesi mee **vyaparam leda company peru** (Business / Company Name) cheppagalara? (Personal project aithe 'Personal Project' ani cheppavachu.)`
-                                                  : `ధన్యవాదాలు, **${next.clientName}** గారు! తదుపరి, దయచేసి మీ **వ్యాపారం లేదా కంపెనీ పేరు** (Business / Company Name) చెప్పగలరా? (వ్యక్తిగత ప్రాజెక్ట్ అయితే 'Personal Project' అని చెప్పవచ్చు.)`;
+                                                  ? `${correctionAck}Dhanyavadalu, **${next.clientName}** garu! Thadupari, dayachesi mee **vyaparam leda company peru** (Business / Company Name) cheppagalara? (Personal project aithe 'Personal Project' ani cheppavachu.)`
+                                                  : `${correctionAck}ధన్యవాదాలు, **${next.clientName}** గారు! తదుపరి, దయచేసి మీ **వ్యాపారం లేదా కంపెనీ పేరు** (Business / Company Name) చెప్పగలరా? (వ్యక్తిగత ప్రాజెక్ట్ అయితే 'Personal Project' అని చెప్పవచ్చు.)`;
                                             } else {
-                                              reply = `Thank you, **${next.clientName}**! Next, what is your **business or company name**? (Or simply say "Personal Project" if this is an individual project.)`;
+                                              reply = `${correctionAck}Thank you, **${next.clientName}**! I've noted your name. Next, what is your **business or company name**? (Or simply say "Personal Project" if this is an individual project.)`;
                                             }
                                           } else if (leadStep === 'phone') {
                                             if (activeLang === 'te') {
                                               reply =
                                                 teluguStyle === 'transliteration'
-                                                  ? `Chala manchidandi (**${next.organization}**)! Ma RVITians team mimmalni sampradinchadaniki mee **phone number** ivvagalara?`
-                                                  : `చాలా మంచిదండి (**${next.organization}**)! మా RVITians బృందం మిమ్మల్ని సంప్రదించడానికి దయచేసి మీ **ఫోన్ నంబర్** (Phone Number) ఇవ్వగలరా?`;
+                                                  ? `${correctionAck}Chala manchidandi (**${next.organization}**)! Ma RVITians team mimmalni sampradinchadaniki mee **phone number** ivvagalara?`
+                                                  : `${correctionAck}చాలా మంచిదండి (**${next.organization}**)! మా RVITians బృందం మిమ్మల్ని సంప్రదించడానికి దయచేసి మీ **ఫోన్ నంబర్** (Phone Number) ఇవ్వగలరా?`;
                                             } else {
-                                              reply = `Got it (**${next.organization}**)! Could you please share the best **phone number** for our RVITians team to reach you?`;
+                                              reply = `${correctionAck}Got it — **${next.organization}**! Could you please share the best **phone number** for our RVITians team to reach you?`;
                                             }
                                           } else {
-                                            reply =
-                                              `${correctionAck}${advisoryAnswer}That sounds like a strong fit for our **${next.recommendedService}** team — I've updated your **Project Request** on the left.\n\nIf you'd like to proceed with an enquiry so our engineering team can follow up, may I have your **full name**?`;
                                             // leadStep === 'email'
                                             if (activeLang === 'te') {
                                               reply =
                                                 teluguStyle === 'transliteration'
-                                                  ? `Dhanyavadalu andi! Chivariga, project vivaralu pampadaniki mee **email address** cheppagalara?`
-                                                  : `ధన్యవాదాలు అండి! చివరిగా, ప్రాజెక్ట్ వివరాలు మరియు అప్‌డేట్స్ పంపడానికి మీ **ఇమెయిల్ అడ్రస్** (Email Address) చెప్పగలరా?`;
+                                                  ? `${correctionAck}Dhanyavadalu andi (**${next.phone}**)! Chivariga, project vivaralu pampadaniki mee **email address** cheppagalara?`
+                                                  : `${correctionAck}ధన్యవాదాలు అండి (**${next.phone}**)! చివరిగా, ప్రాజెక్ట్ వివరాలు మరియు అప్‌డేట్స్ పంపడానికి మీ **ఇమెయిల్ అడ్రస్** (Email Address) చెప్పగలరా?`;
                                             } else {
-                                              reply = `Thank you! Finally, could you please share your **email address** so our team can send your project updates and Reference ID?`;
+                                              reply = `${correctionAck}Noted your phone as **${next.phone}**! Finally, could you please share your **email address** so our team can send your project updates and Reference ID?`;
                                             }
                                           }
                                         } else if (currentStage === 'ENQUIRY_SUBMISSION') {
                                           const contacts = [next.phone, next.email].filter(Boolean).join(' · ');
                                           if ((activeLang as string) === 'te') {
                                             reply =
-                                              `ధన్యవాదాలు, **${next.clientName}** గారు! మీ **${getCategoryLabelTe(derivedCategory, next.recommendedService)}** ఎంక్వైరీ వివరాలన్నీ సిద్ధంగా ఉన్నాయి:\n` +
+                                              `${correctionAck}ధన్యవాదాలు, **${next.clientName}** గారు! మీ **${getCategoryLabelTe(derivedCategory, next.recommendedService)}** ఎంక్వైరీ వివరాలను ఒకసారి సరిచూసుకోండి:\n` +
                                               `- **పేరు:** ${next.clientName}\n` +
                                               `- **వ్యాపారం / సంస్థ:** ${next.organization || 'Personal Project'}\n` +
                                               `- **సంప్రదింపు వివరాలు:** ${contacts}\n\n` +
-                                              `దయచేసి ఎడమవైపు ఉన్న వివరాలను పరిశీలించి **Confirm & Send to RVITians** బటన్ పై క్లిక్ చేయండి (లేదా "Confirm" అని రిప్లై ఇవ్వండి).`;
+                                              `ఏదైనా వివరం తప్పుగా ఉంటే మార్చమని చెప్పగలరు (ఉదా: "change email to ..."), లేదా **Confirm & Send to RVITians** బటన్ పై క్లిక్ చేయండి!`;
                                           } else if ((activeLang as string) === 'hi') {
-                                            reply = `Shukriya, **${next.clientName}**! Aapka **${next.recommendedService}** brief aur contact (${contacts}) tayyar hai. Details check karke **Confirm & Send to RVITians** par click karein!`;
+                                            reply = `${correctionAck}Shukriya, **${next.clientName}**! Aapka **${next.recommendedService}** brief aur contact (${contacts}) tayyar hai. Details check karke **Confirm & Send to RVITians** par click karein!`;
                                           } else {
-                                            reply = `${correctionAck}${advisoryAnswer}Everything is ready, **${next.clientName}**! Your **${next.recommendedService}** enquiry for **${next.organization || 'Personal Project'}** (${contacts}) is lined up on the left. Please review your details and click **Confirm & Send to RVITians** (or reply **confirm**) to submit!`;
+                                            reply =
+                                              `${correctionAck}${advisoryAnswer}Everything is ready, **${next.clientName}**! Please double-check your details below:\n` +
+                                              `- **Name:** ${next.clientName}\n` +
+                                              `- **Business:** ${next.organization || 'Personal Project'}\n` +
+                                              `- **Phone:** ${next.phone || '—'}\n` +
+                                              `- **Email:** ${next.email || '—'}\n` +
+                                              `- **Service:** ${next.recommendedService}\n\n` +
+                                              `If anything needs fixing, just tell me (for example, *"change email to ..."* or *"my phone is wrong"*). Otherwise, click **Confirm & Send to RVITians** (or reply **confirm**) to submit!`;
                                           }
                                         } else {
                                           // COMPLETED
                                           reply =
                                             activeLang === 'te'
-                                              ? 'మీ ప్రాజెక్ట్ ఎంక్వైరీ ఇప్పటికే విజయవంతంగా సమర్పించబడింది అండి! మీకు మరేదైనా సమాచారం లేదా మార్పులు అవసరమైతే దయచేసి చెప్పగలరా.'
-                                              : 'Your project enquiry has already been submitted! Please let me know if there is anything else I can assist you with.';
+                                              ? 'మీ ప్రాజెక్ట్ ఎంక్వైరీ ఇప్పటికే విజయవంతంగా సమర్పించబడింది అండి! మీ రసీదులో ఉన్న Tracking ID తో **Track Request** లో మీ ప్రాజెక్ట్ స్టేటస్‌ను ట్రాక్ చేయవచ్చు — మా RVITians బృందం కొన్ని నిమిషాల్లోనే మిమ్మల్ని సంప్రదిస్తుంది.'
+                                              : 'Your project enquiry has already been submitted! You can use your Tracking ID on the receipt to track your project status anytime in **Track Request**, and our RVITians team will get in contact with you within a few minutes.';
                                         }
   next.discoveryState = buildDiscoveryState({
     intent: currentStage.toLowerCase(),
@@ -1925,6 +2137,7 @@ export function extractOrganizationFromMessage(
     projectPurpose: updatedPurpose,
     categoryLocked,
     askedForName: leadStep === 'full_name',
+    pendingEmailFix,
   });
 
   return {
@@ -2076,6 +2289,13 @@ export class SlidingWindowRateLimiter {
                                             description: 'RVITians internal crew workspace for tasks, projects, announcements, and team profiles.',
                                             keywords: 'RVITians Crew, Team Workspace',
                                             canonicalPath: '/crew',
+                                          },
+                                          '/buildx': {
+                                            route: '/buildx',
+                                            title: 'BuildX – Student Freelancing Platform | RVITians',
+                                            description: 'BuildX connects RVIT Autonomous student engineers with live client sprints, verified skill portfolios, AI project matching, and mentored delivery.',
+                                            keywords: 'BuildX, Student Freelancing Platform, RVIT Autonomous Guntur, RVITians',
+                                            canonicalPath: '/buildx',
                                           },
                                         };
 

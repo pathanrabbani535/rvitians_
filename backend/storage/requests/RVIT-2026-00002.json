@@ -1,6 +1,5 @@
 {
-  "referenceId": "RVIT-2026-00002",
-  "status": "submitted",
+  "createdAt": "2026-11-14T12:21:49.343Z",
   "draft": {
     "clientName": "Priya Sharma",
     "organization": "Apex Bistro",
@@ -21,10 +20,6 @@
     "timeline": "",
     "deploymentPreference": "Cloud (AWS / Azure)"
   },
-  "payloadHash": "2afc6d6087092232b887621a4e381f013cab1f928e738899efbf51c45650b99a",
-  "sessionTokenHash": "3cf92d0aca26b8a69b43c3e13db2ad61f385a139b8f2c5ace7290035c6302f0f",
-  "createdAt": "2026-11-14T12:21:49.343Z",
-  "updatedAt": "2026-11-14T12:21:49.343Z",
   "messages": [
     {
       "id": "953e4e3a-2db3-478b-a957-991fcacafe6d",
@@ -33,5 +28,10 @@
       "content": "Project brief RVIT-2026-00002 logged under RVITians LaunchPad (Website Development). An engineering lead will perform technical triage shortly.",
       "createdAt": "2026-11-14T12:21:49.343Z"
     }
-  ]
+  ],
+  "payloadHash": "2afc6d6087092232b887621a4e381f013cab1f928e738899efbf51c45650b99a",
+  "referenceId": "RVIT-2026-00002",
+  "sessionTokenHash": "3cf92d0aca26b8a69b43c3e13db2ad61f385a139b8f2c5ace7290035c6302f0f",
+  "status": "submitted",
+  "updatedAt": "2026-11-14T12:21:49.343Z"
 }

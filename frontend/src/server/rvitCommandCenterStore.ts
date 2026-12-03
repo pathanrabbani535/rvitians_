@@ -37,6 +37,7 @@ import {
   type InquiryFilterParams,
   type OverviewRange,
 } from '../utils/commandCenterLogic.ts';
+import type { PersistenceHook } from './mongoPersistence.ts';
 import type {
   ProjectRequestRepository,
   StoredCareerRecord,
@@ -186,6 +187,7 @@ export interface CcSystemSettings {
   acceptNewRequests: boolean;
   defaultPageSize: number;
   backupRetentionDays: number;
+  seasonalAtmosphere?: 'auto' | 'winter' | 'spring' | 'summer' | 'monsoon' | 'autumn' | 'off';
   lastBackupAt: string | null;
   updatedAt: string;
 }
@@ -609,6 +611,8 @@ export class CommandCenterStore {
   private readonly careersFile: string;
   private readonly repository: ProjectRequestRepository;
   private writeQueue: Promise<void> = Promise.resolve();
+  private persistenceHook: PersistenceHook | null = null;
+  private pendingSyncs: Promise<void>[] = [];
 
   constructor(repository: ProjectRequestRepository, storageDir = path.join(process.cwd(), 'storage')) {
     this.repository = repository;
@@ -618,6 +622,10 @@ export class CommandCenterStore {
     this.careersFile = path.join(this.storageDir, 'careers.json');
   }
 
+  public setPersistenceHook(hook: PersistenceHook | null): void {
+    this.persistenceHook = hook;
+  }
+
   private ensureDir(): void {
     if (!fs.existsSync(this.storageDir)) {
       fs.mkdirSync(this.storageDir, { recursive: true });
@@ -625,7 +633,14 @@ export class CommandCenterStore {
   }
 
   private enqueue<T>(fn: () => T | Promise<T>): Promise<T> {
-    const next = this.writeQueue.then(() => fn());
+    const next = this.writeQueue.then(async () => {
+      const result = await fn();
+      if (this.pendingSyncs.length > 0) {
+        const batch = this.pendingSyncs.splice(0, this.pendingSyncs.length);
+        await Promise.all(batch);
+      }
+      return result;
+    });
     this.writeQueue = next.then(
       () => undefined,
       () => undefined,
@@ -774,6 +789,9 @@ export class CommandCenterStore {
     const tempPath = `${this.stateFile}.${crypto.randomBytes(6).toString('hex')}.tmp`;
     fs.writeFileSync(tempPath, JSON.stringify(state, null, 2), 'utf8');
     fs.renameSync(tempPath, this.stateFile);
+    if (this.persistenceHook?.saveCommandCenterState) {
+      this.pendingSyncs.push(this.persistenceHook.saveCommandCenterState(state));
+    }
   }
 
   private writeRawJsonArray(targetPath: string, data: unknown[]): void {
@@ -781,6 +799,13 @@ export class CommandCenterStore {
     const tempPath = `${targetPath}.${crypto.randomBytes(6).toString('hex')}.tmp`;
     fs.writeFileSync(tempPath, JSON.stringify(data, null, 2), 'utf8');
     fs.renameSync(tempPath, targetPath);
+    if (this.persistenceHook) {
+      if (targetPath === this.inquiriesFile && this.persistenceHook.saveInquiries) {
+        this.pendingSyncs.push(this.persistenceHook.saveInquiries(data));
+      } else if (targetPath === this.careersFile && this.persistenceHook.saveCareers) {
+        this.pendingSyncs.push(this.persistenceHook.saveCareers(data));
+      }
+    }
   }
 
   private readRawJsonArray<T>(filePath: string): T[] {
@@ -2521,6 +2546,11 @@ export class CommandCenterStore {
           patch.defaultPageSize !== undefined ? Math.max(5, Math.min(100, Number(patch.defaultPageSize))) : cur.defaultPageSize,
         backupRetentionDays:
           patch.backupRetentionDays !== undefined ? Math.max(7, Math.min(365, Number(patch.backupRetentionDays))) : cur.backupRetentionDays,
+        seasonalAtmosphere:
+          patch.seasonalAtmosphere !== undefined &&
+          (['auto', 'winter', 'spring', 'summer', 'monsoon', 'autumn', 'off'] as const).includes(patch.seasonalAtmosphere)
+            ? patch.seasonalAtmosphere
+            : cur.seasonalAtmosphere || 'auto',
         updatedAt: nowIso(),
       };
       state.settings = updated;

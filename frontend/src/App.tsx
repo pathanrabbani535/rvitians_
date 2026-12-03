@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUp } from 'lucide-react';
+import { ArrowUp, Snowflake } from 'lucide-react';
 import { CursorFollower } from './components/CursorFollower';
 import { FloatingShareMenu } from './components/FloatingShareMenu';
 import { Footer } from './components/Footer';
@@ -7,6 +7,11 @@ import { Navbar } from './components/Navbar';
 import { OrbitalPageLoader } from './components/OrbitalPageLoader';
 import { PortfolioModal } from './components/PortfolioModal';
 import { QuickFinderModal } from './components/QuickFinderModal';
+import {
+  isWinterSeason,
+  SeasonalSnowfall,
+  type SeasonalAtmosphereMode,
+} from './components/SeasonalSnowfall';
 import { TalksyAiPill } from './components/TalksyAiPill';
 import { HomePage } from './pages/HomePage';
 import type { AppRoute, PortfolioCaseStudy, SocialLinkItem } from './types/rvitians';
@@ -32,6 +37,7 @@ const ProductsPage = lazy(() =>
 const PortfolioPage = lazy(() =>
   import('./pages/PortfolioPage').then((m) => ({ default: m.PortfolioPage })),
 );
+const BuildXPage = lazy(() => import('./pages/BuildXPage').then((m) => ({ default: m.BuildXPage })));
 const CareersPage = lazy(() => import('./pages/CareersPage').then((m) => ({ default: m.CareersPage })));
 const ContactPage = lazy(() => import('./pages/ContactPage').then((m) => ({ default: m.ContactPage })));
 const ChatBoardPage = lazy(() =>
@@ -144,6 +150,23 @@ export default function App() {
     }
     return 'dark';
   });
+  const [snowEnabled, setSnowEnabled] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = window.localStorage.getItem('rvitians_snow_enabled');
+      if (saved === '1') return true;
+      if (saved === '0') return false;
+    }
+    return isWinterSeason();
+  });
+  const [adminSeasonMode, setAdminSeasonMode] = useState<SeasonalAtmosphereMode>('auto');
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('rvitians_snow_enabled', snowEnabled ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [snowEnabled]);
   const [pageLoaderVisible, setPageLoaderVisible] = useState(true);
   const [pageLoaderFading, setPageLoaderFading] = useState(false);
   const hasMountedLoaderRef = useRef(false);
@@ -189,8 +212,12 @@ export default function App() {
     fetch(withBasePath('/api/rvit/social-links'), { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (active && data?.ok && Array.isArray(data.links)) {
+        if (!active || !data?.ok) return;
+        if (Array.isArray(data.links)) {
           setSocialLinks(data.links as SocialLinkItem[]);
+        }
+        if (typeof data.seasonalAtmosphere === 'string') {
+          setAdminSeasonMode(data.seasonalAtmosphere as SeasonalAtmosphereMode);
         }
       })
       .catch(() => undefined);
@@ -281,6 +308,8 @@ export default function App() {
   useEffect(() => {
     const meta = getRouteSeoMeta(currentRoute);
     document.title = meta.title;
+    const canonicalHref = `${window.location.origin}${withBasePath(meta.canonicalPath)}`;
+    const isPrivate = currentRoute === '/admin' || currentRoute === '/crew' || isNotFound;
 
     const setMeta = (selector: string, content: string) => {
       const el = document.querySelector(selector);
@@ -289,6 +318,13 @@ export default function App() {
 
     setMeta('meta[name="description"]', meta.description);
     setMeta('meta[name="keywords"]', meta.keywords);
+    setMeta(
+      'meta[name="robots"]',
+      isPrivate
+        ? 'noindex, nofollow'
+        : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+    );
+    setMeta('meta[property="og:url"]', canonicalHref);
     setMeta('meta[property="og:title"]', meta.title);
     setMeta('meta[property="og:description"]', meta.description);
     setMeta('meta[name="twitter:title"]', meta.title);
@@ -296,9 +332,9 @@ export default function App() {
 
     const canonical = document.querySelector('link[rel="canonical"]');
     if (canonical) {
-      canonical.setAttribute('href', `${window.location.origin}${withBasePath(meta.canonicalPath)}`);
+      canonical.setAttribute('href', canonicalHref);
     }
-  }, [currentRoute]);
+  }, [currentRoute, isNotFound]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -392,8 +428,10 @@ export default function App() {
         return <ProductsPage initialFocusId={focusId} onNavigate={handleNavigate} />;
       case '/portfolio':
         return <PortfolioPage onSelectProject={(project) => setModalProject(project)} />;
+      case '/buildx':
+        return <BuildXPage onNavigate={handleNavigate} />;
       case '/careers':
-        return <CareersPage />;
+        return <CareersPage onNavigate={handleNavigate} />;
       case '/contact':
         return (
           <ContactPage
@@ -403,7 +441,14 @@ export default function App() {
           />
         );
       case '/chat':
-        return <ChatBoardPage onNavigate={handleNavigate} onBack={handleBackFromChat} />;
+        return (
+          <ChatBoardPage
+            onNavigate={handleNavigate}
+            onBack={handleBackFromChat}
+            theme={theme}
+            onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+          />
+        );
       case '/admin':
         return (
           <AdminConsolePage
@@ -443,6 +488,13 @@ export default function App() {
       <OrbitalPageLoader visible={pageLoaderVisible} fading={pageLoaderFading} />
 
       {!isCommandCenter && <CursorFollower />}
+      {!isCommandCenter && (
+        <SeasonalSnowfall
+          enabled={snowEnabled && adminSeasonMode !== 'off'}
+          theme={theme}
+          mode={adminSeasonMode}
+        />
+      )}
 
       {!hideSiteChrome && (
         <Navbar
@@ -468,7 +520,13 @@ export default function App() {
         </div>
       </main>
 
-      {!hideSiteChrome && <Footer onNavigate={handleNavigate} />}
+      {!hideSiteChrome && (
+        <Footer
+          onNavigate={handleNavigate}
+          seasonalActive={snowEnabled && adminSeasonMode !== 'off'}
+          seasonMode={adminSeasonMode}
+        />
+      )}
 
       {/* Scroll-to-Top + Share + Talksy AI Floating Controls */}
       {!hideSiteChrome && (
@@ -492,12 +550,35 @@ export default function App() {
             <ArrowUp className="w-4 h-4" aria-hidden="true" />
           </button>
 
-          <FloatingShareMenu links={socialLinks} />
+          {adminSeasonMode !== 'off' && (
+            <button
+              type="button"
+              onClick={() => setSnowEnabled((prev) => !prev)}
+              aria-label={snowEnabled ? 'Pause seasonal effect' : 'Enable seasonal effect'}
+              aria-pressed={snowEnabled}
+              title={snowEnabled ? 'Seasonal Effect: On' : 'Seasonal Effect: Off'}
+              className={`p-2.5 rounded-xl border shadow-md transition-all duration-300 ${
+                snowEnabled
+                  ? 'bg-sky-50 dark:bg-sky-950/80 border-sky-300 dark:border-sky-500/50 text-sky-600 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/80'
+                  : 'bg-white dark:bg-[#0B1120] border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Snowflake className="w-4 h-4" aria-hidden="true" />
+            </button>
+          )}
+
+          <FloatingShareMenu
+            links={socialLinks}
+            snowActive={snowEnabled && adminSeasonMode !== 'off'}
+            seasonMode={adminSeasonMode}
+          />
 
           <TalksyAiPill
             id="rvitAiFloatingLauncher"
             size="md"
             label="Talksy AI"
+            snowActive={snowEnabled && adminSeasonMode !== 'off'}
+            seasonMode={adminSeasonMode}
             href={withBasePath('/chat')}
             ariaLabel="Open Talksy — RVITians AI Assistant"
             onClick={(e) => {

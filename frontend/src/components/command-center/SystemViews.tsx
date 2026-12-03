@@ -1,7 +1,22 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Download, KeyRound, Plus, RefreshCw, Save, ShieldCheck } from 'lucide-react';
+import {
+  CloudRain,
+  Download,
+  Flower2,
+  KeyRound,
+  Leaf,
+  Plus,
+  Power,
+  RefreshCw,
+  Save,
+  ShieldCheck,
+  Snowflake,
+  Sparkles,
+  Sun,
+} from 'lucide-react';
 import type { CcAdminUser, CcAuditLog, CcSystemSettings } from '../../server/rvitCommandCenterStore';
 import type { CrewAccessRole } from '../../utils/teamRoster';
+import { resolveActiveSeason } from '../SeasonalSnowfall';
 import {
   ccFetch,
   CcModal,
@@ -977,6 +992,265 @@ export function SettingsBackupsView({ onNotify, onAuthLost }: CcSharedViewProps)
           </div>
         </section>
       </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 4. Website Seasonal Atmosphere
+// ============================================================================
+type SeasonModeOption = NonNullable<CcSystemSettings['seasonalAtmosphere']>;
+
+const SEASON_CARDS: Array<{
+  id: SeasonModeOption;
+  title: string;
+  subtitle: string;
+  detail: string;
+  accent: string;
+}> = [
+  {
+    id: 'auto',
+    title: 'Auto (Calendar)',
+    subtitle: 'Matches current month automatically',
+    detail: 'Dec–Feb Winter · Mar–Apr Spring · May–Jun Summer · Jul–Sep Monsoon · Oct–Nov Autumn',
+    accent: '#6366f1',
+  },
+  {
+    id: 'winter',
+    title: 'Winter',
+    subtitle: 'Snow Crystals & Layered Frost',
+    detail: 'Detailed 6-pointed rotating snow crystals with slow 3-layer snow buildup on Talksy & Follow Us.',
+    accent: '#38bdf8',
+  },
+  {
+    id: 'spring',
+    title: 'Spring',
+    subtitle: 'Blossom Petals',
+    detail: 'Soft cherry-blossom petals drifting in the breeze with resting petals on floating controls.',
+    accent: '#f472b6',
+  },
+  {
+    id: 'summer',
+    title: 'Summer',
+    subtitle: 'Golden Sun Motes',
+    detail: 'Warm rising golden light particles and a subtle sunlit rim highlight on floating buttons.',
+    accent: '#f59e0b',
+  },
+  {
+    id: 'monsoon',
+    title: 'Monsoon',
+    subtitle: 'Rain & Water Droplets',
+    detail: 'Angled monsoon rain streaks with clear water droplets resting on Talksy AI & Follow Us.',
+    accent: '#60a5fa',
+  },
+  {
+    id: 'autumn',
+    title: 'Autumn',
+    subtitle: 'Falling Leaves',
+    detail: 'Tumbling amber, crimson, and ochre leaves with resting autumn leaves on floating buttons.',
+    accent: '#ea580c',
+  },
+  {
+    id: 'off',
+    title: 'Off (Stopped)',
+    subtitle: 'Disable all seasonal effects',
+    detail: 'Immediately stops canvas particles, button overlays, and hides the visitor season toggle.',
+    accent: '#ef4444',
+  },
+];
+
+function renderSeasonCardIcon(id: SeasonModeOption) {
+  switch (id) {
+    case 'winter':
+      return <Snowflake className="w-5 h-5" aria-hidden="true" />;
+    case 'spring':
+      return <Flower2 className="w-5 h-5" aria-hidden="true" />;
+    case 'summer':
+      return <Sun className="w-5 h-5" aria-hidden="true" />;
+    case 'monsoon':
+      return <CloudRain className="w-5 h-5" aria-hidden="true" />;
+    case 'autumn':
+      return <Leaf className="w-5 h-5" aria-hidden="true" />;
+    case 'off':
+      return <Power className="w-5 h-5" aria-hidden="true" />;
+    default:
+      return <Sparkles className="w-5 h-5" aria-hidden="true" />;
+  }
+}
+
+export function SeasonalAtmosphereView({ onNotify, onAuthLost }: CcSharedViewProps) {
+  const [currentMode, setCurrentMode] = useState<SeasonModeOption | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoadError(null);
+    const res = await ccFetch<{ seasonalAtmosphere?: SeasonModeOption }>('/api/rvit/cc/seasonal');
+    if (res.status === 401) {
+      onAuthLost();
+      return;
+    }
+    if (res.ok) {
+      setCurrentMode(res.data.seasonalAtmosphere || 'auto');
+    } else {
+      setLoadError(res.data.error || `Failed to load seasonal atmosphere (HTTP ${res.status}).`);
+    }
+  }, [onAuthLost]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function applyMode(mode: SeasonModeOption) {
+    if (busy) return;
+    setBusy(true);
+    const res = await ccFetch<{ seasonalAtmosphere?: SeasonModeOption }>('/api/rvit/cc/seasonal', {
+      method: 'PUT',
+      body: JSON.stringify({ seasonalAtmosphere: mode }),
+    });
+    setBusy(false);
+    if (res.status === 401) {
+      onAuthLost();
+      return;
+    }
+    if (res.ok) {
+      setCurrentMode(res.data.seasonalAtmosphere || mode);
+      onNotify(
+        mode === 'off'
+          ? 'Seasonal atmosphere stopped across the public website.'
+          : `Website seasonal atmosphere set to "${mode}".`,
+        'success',
+      );
+    } else {
+      onNotify(res.data.error || 'Failed to update seasonal atmosphere.', 'error');
+    }
+  }
+
+  const resolvedSeason = currentMode ? resolveActiveSeason(currentMode) : null;
+
+  return (
+    <div>
+      <div className="cc-view-head">
+        <div>
+          <h1 className="cc-view-title">Seasonal Atmosphere</h1>
+          <p className="cc-view-sub">
+            Play, switch, or stop live seasonal weather effects and Talksy AI / Follow Us button overlays across the public website.
+          </p>
+        </div>
+        {currentMode && (
+          <div className="cc-view-actions">
+            {currentMode !== 'off' && (
+              <button
+                type="button"
+                className="cc-btn cc-btn-danger"
+                disabled={busy}
+                onClick={() => void applyMode('off')}
+              >
+                <Power className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Stop Playing</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {loadError ? (
+        <div className="cc-alert cc-alert-error" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <span>{loadError}</span>
+          <button type="button" className="cc-btn cc-btn-secondary" onClick={() => void load()}>
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Retry</span>
+          </button>
+        </div>
+      ) : currentMode ? (
+        <>
+          <div className="cc-alert cc-alert-info" style={{ marginBottom: 16 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <div>
+                <strong>
+                  Status:{' '}
+                  {currentMode === 'off'
+                    ? 'Stopped (Off)'
+                    : currentMode === 'auto'
+                      ? `Playing Auto (${(resolvedSeason || 'winter').toUpperCase()})`
+                      : `Playing ${currentMode.toUpperCase()}`}
+                </strong>
+                <div style={{ fontSize: 12.5, opacity: 0.85, marginTop: 2 }}>
+                  {currentMode === 'off'
+                    ? 'All seasonal animations and visitor season toggles are currently hidden on the public website.'
+                    : 'Visitors see this seasonal effect immediately on page load and can also toggle it locally unless stopped here.'}
+                </div>
+              </div>
+              <CcStatusBadge
+                status={currentMode === 'off' ? 'closed' : 'active'}
+                label={currentMode === 'off' ? 'Stopped' : 'Active'}
+              />
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))',
+              gap: 14,
+            }}
+          >
+            {SEASON_CARDS.map((card) => {
+              const isSelected = currentMode === card.id;
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void applyMode(card.id)}
+                  className="cc-panel"
+                  style={{
+                    textAlign: 'left',
+                    padding: 16,
+                    cursor: busy ? 'wait' : 'pointer',
+                    borderColor: isSelected ? card.accent : undefined,
+                    boxShadow: isSelected ? `0 0 0 1px ${card.accent}` : undefined,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                    transition: 'transform 150ms ease, border-color 150ms ease',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                    <div
+                      style={{
+                        width: 38,
+                        height: 38,
+                        borderRadius: 10,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: `${card.accent}22`,
+                        color: card.accent,
+                      }}
+                    >
+                      {renderSeasonCardIcon(card.id)}
+                    </div>
+                    {isSelected && (
+                      <CcStatusBadge
+                        status={card.id === 'off' ? 'closed' : 'active'}
+                        label={card.id === 'off' ? 'Stopped' : 'Selected'}
+                      />
+                    )}
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 15 }}>{card.title}</div>
+                    <div style={{ fontSize: 12.5, opacity: 0.78, marginTop: 2 }}>{card.subtitle}</div>
+                  </div>
+                  <p style={{ fontSize: 12, opacity: 0.68, margin: 0, lineHeight: 1.45 }}>{card.detail}</p>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      ) : (
+        <div className="cc-empty">Loading seasonal atmosphere configuration…</div>
+      )}
     </div>
   );
 }

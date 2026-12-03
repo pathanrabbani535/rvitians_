@@ -9,6 +9,7 @@ import type { AppRoute } from '../types/rvitians';
 import { IdentityExplorer } from '../components/IdentityExplorer';
 import { LifecycleTimeline } from '../components/LifecycleTimeline';
 import { Reveal } from '../components/Reveal';
+import { SectionArtBackdrop } from '../components/SectionArtBackdrop';
 import { VanguardSquadSection } from '../components/VanguardSquadSection';
 
 interface AboutPageProps {
@@ -220,6 +221,46 @@ export function AboutPage({ initialFocusId, onNavigate }: AboutPageProps) {
             </h2>
           </div>
           <LifecycleTimeline />
+        </div>
+      </section>
+
+      {/* Section 8B: BuildX — RVIT Autonomous Student Freelancing Platform */}
+      <section className="relative overflow-hidden bg-slate-50 dark:bg-[#070B14] py-16 border-b border-slate-200 dark:border-slate-800">
+        <SectionArtBackdrop variant="why" />
+        <div className="relative z-10 max-w-7xl mx-auto px-6">
+          <div className="rounded-2xl border border-amber-500/30 bg-white dark:bg-slate-900/70 p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6 shadow-sm">
+            <div className="max-w-3xl space-y-3">
+              <p className="font-mono text-xs font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                RVIT Autonomous Guntur · Student Freelancing Ecosystem
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+                BuildX – Student Freelancing Platform
+              </h2>
+              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                Developed at RV Institute of Technology (RVIT Autonomous), Guntur, BuildX connects engineering students with live client sprints, verified skill portfolios, AI project matching, real-time collaboration, and industry-ready internship pathways.
+              </p>
+              <div className="flex flex-wrap gap-2 pt-1">
+                {['Student Skill Portfolios', 'Live Client Sprints', 'AI Project Matching', 'Real-Time Collaboration'].map((tag) => (
+                  <span
+                    key={tag}
+                    className="font-mono text-[11px] px-2.5 py-1 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div className="shrink-0">
+              <button
+                type="button"
+                onClick={() => onNavigate('/buildx')}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-colors shadow-sm"
+              >
+                <span>Explore BuildX</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 

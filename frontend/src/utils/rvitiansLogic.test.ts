@@ -418,6 +418,76 @@ test('escapeHtml, mapTriageActionToStatus, filterByCategory, and reference forma
   );
 });
 
+test('Talksy AI validates inputs, double-checks email typos, and rectifies incorrect fields', () => {
+  // 1. Setup scoped project up to LEAD_CAPTURE
+  let turn = parseHeuristicRequirements('I need an e-commerce website for my organic grocery store', EMPTY_PROJECT_DRAFT);
+  turn = parseHeuristicRequirements('Requirements confirmed', turn.draft);
+  assert.equal(turn.draft.discoveryState?.stage, 'LEAD_CAPTURE');
+  assert.equal(turn.draft.discoveryState?.leadStep, 'full_name');
+
+  // 2. Invalid full name should explain what's wrong instead of silently ignoring
+  const badName = parseHeuristicRequirements('12345', turn.draft);
+  assert.equal(badName.draft.clientName, '');
+  assert.equal(badName.draft.discoveryState?.intent, 'invalid_name');
+  assert.match(badName.reply, /12345/);
+
+  // 3. Valid full name & business name
+  turn = parseHeuristicRequirements('Ravi Kumar', badName.draft);
+  assert.equal(turn.draft.clientName, 'Ravi Kumar');
+  assert.equal(turn.draft.discoveryState?.leadStep, 'business_name');
+
+  turn = parseHeuristicRequirements('GreenBasket Organics', turn.draft);
+  assert.equal(turn.draft.organization, 'GreenBasket Organics');
+  assert.equal(turn.draft.discoveryState?.leadStep, 'phone');
+
+  // 4. Repeated dummy phone digits should be rejected
+  const dummyPhone = parseHeuristicRequirements('0000000000', turn.draft);
+  assert.equal(dummyPhone.draft.phone, '');
+  assert.equal(dummyPhone.draft.discoveryState?.intent, 'invalid_phone');
+
+  // 5. Valid phone moves to email
+  turn = parseHeuristicRequirements('+91 98765 43210', dummyPhone.draft);
+  assert.equal(turn.draft.phone, '+91 98765 43210');
+  assert.equal(turn.draft.discoveryState?.leadStep, 'email');
+
+  // 6. Missing '@' on email step should give clear feedback
+  const badEmail = parseHeuristicRequirements('ravi.gmail.com', turn.draft);
+  assert.equal(badEmail.draft.email, '');
+  assert.equal(badEmail.draft.discoveryState?.intent, 'invalid_email');
+
+  // 7. Common email domain typo triggers double-check & rectification on "yes"
+  const typoEmail = parseHeuristicRequirements('ravi@gmial.com', badEmail.draft);
+  assert.equal(typoEmail.draft.discoveryState?.intent, 'confirm_email_typo');
+  assert.equal(typoEmail.draft.discoveryState?.pendingEmailFix, 'ravi@gmail.com');
+  assert.match(typoEmail.reply, /ravi@gmail\.com/);
+
+  const fixedEmail = parseHeuristicRequirements('yes', typoEmail.draft);
+  assert.equal(fixedEmail.draft.email, 'ravi@gmail.com');
+  assert.equal(fixedEmail.draft.discoveryState?.stage, 'ENQUIRY_SUBMISSION');
+  assert.match(fixedEmail.reply, /rectified|Updated/i);
+  assert.match(fixedEmail.reply, /double-check/i);
+
+  // 8. User says "my phone is wrong" without value -> clears phone & re-prompts
+  const askFixPhone = parseHeuristicRequirements('wait my phone is wrong', fixedEmail.draft);
+  assert.equal(askFixPhone.draft.phone, '');
+  assert.equal(askFixPhone.draft.discoveryState?.stage, 'LEAD_CAPTURE');
+  assert.equal(askFixPhone.draft.discoveryState?.leadStep, 'phone');
+  assert.match(askFixPhone.reply, /corrected \*\*phone number\*\*/i);
+
+  // 9. User provides corrected phone -> returns to ENQUIRY_SUBMISSION with updated phone
+  const rectifiedPhone = parseHeuristicRequirements('9951222238', askFixPhone.draft);
+  assert.equal(rectifiedPhone.draft.phone, '9951222238');
+  assert.equal(rectifiedPhone.draft.discoveryState?.stage, 'ENQUIRY_SUBMISSION');
+  assert.match(rectifiedPhone.reply, /9951222238/);
+
+  // 10. Small talk abbreviations like "hi" -> "hru" must never be captured as clientName
+  const greetTurn = parseHeuristicRequirements('hi', EMPTY_PROJECT_DRAFT);
+  const hruTurn = parseHeuristicRequirements('hru', greetTurn.draft);
+  assert.equal(hruTurn.draft.clientName, '');
+  assert.equal(hruTurn.draft.projectType, '');
+  assert.equal(hruTurn.draft.discoveryState?.intent, 'small_talk');
+});
+
 test('easeOutQuart, computeScrollProgress, and resolveActiveHomeSection behave deterministically', () => {
   assert.equal(easeOutQuart(0), 0);
   assert.equal(easeOutQuart(1), 1);

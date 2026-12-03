@@ -819,3 +819,222 @@ function rvit_public_site_bundle(): array
     ];
     return $bundle;
 }
+
+// ---------------------------------------------------------------------------
+// BuildX Challenges, Prizes & Winners CMS
+// ---------------------------------------------------------------------------
+
+function rvit_ensure_buildx_challenges_table(): void
+{
+    $pdo = rvit_db();
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS buildx_challenges (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            slug VARCHAR(160) NOT NULL UNIQUE,
+            title VARCHAR(200) NOT NULL,
+            domain_category VARCHAR(120) NOT NULL DEFAULT "Full-Stack Web & SaaS",
+            department VARCHAR(120) NOT NULL DEFAULT "RVIT Autonomous, Guntur",
+            status ENUM("upcoming", "open", "completed", "archived") NOT NULL DEFAULT "completed",
+            submission_deadline VARCHAR(80) NOT NULL DEFAULT "",
+            team_size VARCHAR(80) NOT NULL DEFAULT "1-4 Members",
+            prize_pool VARCHAR(220) NOT NULL DEFAULT "",
+            opportunity_note VARCHAR(300) NOT NULL DEFAULT "",
+            description TEXT NOT NULL,
+            requirements_json LONGTEXT NOT NULL,
+            criteria_json LONGTEXT NOT NULL,
+            winners_json LONGTEXT NOT NULL,
+            is_published TINYINT(1) NOT NULL DEFAULT 1,
+            sort_order INT NOT NULL DEFAULT 10,
+            updated_by_name VARCHAR(120) NOT NULL DEFAULT "Admin",
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+
+    $count = (int)$pdo->query('SELECT COUNT(*) FROM buildx_challenges')->fetchColumn();
+    if ($count === 0) {
+        $reqs = [
+            'Home & About pages for educational consultancy',
+            'MBBS destination guides (Russia, Georgia, Kyrgyzstan, Uzbekistan, Armenia & Vietnam)',
+            'FMGE & NMAT examination information',
+            'Contact & lead capture forms',
+            'Educational blogs & articles',
+            'Mobile responsiveness, SEO & structured data, clean code & production deployment',
+        ];
+        $criteria = [
+            ['name' => 'Code Architecture', 'weight' => 25],
+            ['name' => 'Innovation & Problem Solving', 'weight' => 25],
+            ['name' => 'UI/UX Polish', 'weight' => 25],
+            ['name' => 'Live Deployment', 'weight' => 25],
+        ];
+        $ins = $pdo->prepare(
+            'INSERT INTO buildx_challenges
+             (slug, title, domain_category, department, status, submission_deadline, team_size,
+              prize_pool, opportunity_note, description, requirements_json, criteria_json, winners_json,
+              is_published, sort_order, updated_by_name)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 10, ?)'
+        );
+        $ins->execute([
+            'buildx-challenge-1-medico-overseas',
+            'BuildX Challenge #1 — Medico Overseas',
+            'Full-Stack Web & SaaS',
+            'RVIT Autonomous, Guntur',
+            'completed',
+            'August 8, 2026',
+            'Individual or Team (1–4)',
+            '₹10,000 Cash + Award',
+            'Potential direct paid internship opportunities & RVITians team callbacks',
+            'Create a production-ready educational consultancy web platform for Medico Overseas with country-based university guides, lead capture, SEO, and live deployment.',
+            json_encode($reqs, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            json_encode($criteria, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            json_encode([], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            'System',
+        ]);
+    }
+}
+
+function rvit_format_buildx_challenge(array $r): array
+{
+    return [
+        'id' => (string)$r['id'],
+        'slug' => (string)$r['slug'],
+        'title' => (string)$r['title'],
+        'domainCategory' => (string)($r['domain_category'] ?? 'Full-Stack Web & SaaS'),
+        'department' => (string)($r['department'] ?? 'RVIT Autonomous, Guntur'),
+        'status' => in_array($r['status'] ?? '', ['upcoming', 'open', 'completed', 'archived'], true) ? (string)$r['status'] : 'completed',
+        'submissionDeadline' => (string)($r['submission_deadline'] ?? ''),
+        'teamSize' => (string)($r['team_size'] ?? '1-4 Members'),
+        'prizePool' => (string)($r['prize_pool'] ?? ''),
+        'opportunityNote' => (string)($r['opportunity_note'] ?? ''),
+        'description' => (string)($r['description'] ?? ''),
+        'requirements' => json_decode((string)($r['requirements_json'] ?? '[]'), true) ?: [],
+        'criteria' => json_decode((string)($r['criteria_json'] ?? '[]'), true) ?: [],
+        'winners' => json_decode((string)($r['winners_json'] ?? '[]'), true) ?: [],
+        'isPublished' => (int)($r['is_published'] ?? 1) === 1,
+        'updatedAt' => (string)($r['updated_at'] ?? ''),
+    ];
+}
+
+function rvit_repo_list_buildx_challenges(bool $publishedOnly = false): array
+{
+    rvit_ensure_buildx_challenges_table();
+    $pdo = rvit_db();
+    $where = $publishedOnly ? 'WHERE is_published = 1 AND status != "archived"' : '';
+    $rows = $pdo->query("SELECT * FROM buildx_challenges {$where} ORDER BY sort_order ASC, id DESC")->fetchAll() ?: [];
+    return array_map('rvit_format_buildx_challenge', $rows);
+}
+
+function rvit_repo_save_buildx_challenge(array $input, array $actor): array
+{
+    rvit_ensure_buildx_challenges_table();
+    $title = rvit_clean_text($input['title'] ?? '', 200);
+    $desc = rvit_clean_text($input['description'] ?? '', 4000);
+    if ($title === '' || $desc === '') {
+        return ['ok' => false, 'error' => 'Challenge title and description are required.'];
+    }
+    $id = (int)($input['id'] ?? 0);
+    $slug = rvit_slugify((string)($input['slug'] ?? '') ?: $title, 'challenge');
+    $status = in_array($input['status'] ?? '', ['upcoming', 'open', 'completed', 'archived'], true)
+        ? (string)$input['status']
+        : 'open';
+    $reqs = is_array($input['requirements'] ?? null)
+        ? array_values(array_filter(array_map(static fn($x) => rvit_clean_text($x, 300), $input['requirements'])))
+        : [];
+    $criteria = is_array($input['criteria'] ?? null) && !empty($input['criteria'])
+        ? array_values(array_map(static fn($c): array => [
+            'name' => rvit_clean_text($c['name'] ?? '', 120),
+            'weight' => max(0, min(100, (int)($c['weight'] ?? 25))),
+        ], $input['criteria']))
+        : [
+            ['name' => 'Code Architecture', 'weight' => 25],
+            ['name' => 'Innovation & Problem Solving', 'weight' => 25],
+            ['name' => 'UI/UX Polish', 'weight' => 25],
+            ['name' => 'Live Deployment', 'weight' => 25],
+        ];
+    $winnersRaw = is_array($input['winners'] ?? null) ? $input['winners'] : [];
+    $winners = [];
+    foreach ($winnersRaw as $w) {
+        if (!is_array($w)) continue;
+        $wName = rvit_clean_text($w['winnerName'] ?? $w['teamOrName'] ?? '', 160);
+        if ($wName === '') continue;
+        $winners[] = [
+            'rank' => rvit_clean_text($w['rank'] ?? '1st Place', 60),
+            'winnerName' => $wName,
+            'members' => rvit_clean_text($w['members'] ?? '', 400),
+            'rollNumbers' => rvit_clean_text($w['rollNumbers'] ?? '', 200),
+            'projectSummary' => rvit_clean_text($w['projectSummary'] ?? '', 1000),
+            'prizeWon' => rvit_clean_text($w['prizeWon'] ?? '', 160),
+            'liveUrl' => rvit_clean_text($w['liveUrl'] ?? '', 300),
+            'repoUrl' => rvit_clean_text($w['repoUrl'] ?? '', 300),
+        ];
+    }
+    $isPublished = array_key_exists('isPublished', $input) ? ((int)((bool)$input['isPublished'])) : 1;
+    $actorName = rvit_clean_text((string)($actor['full_name'] ?? 'Admin'), 120);
+
+    $pdo = rvit_db();
+    if ($id > 0) {
+        $pdo->prepare(
+            'UPDATE buildx_challenges
+             SET slug = ?, title = ?, domain_category = ?, department = ?, status = ?, submission_deadline = ?,
+                 team_size = ?, prize_pool = ?, opportunity_note = ?, description = ?, requirements_json = ?,
+                 criteria_json = ?, winners_json = ?, is_published = ?, updated_by_name = ?
+             WHERE id = ?'
+        )->execute([
+            $slug,
+            $title,
+            rvit_clean_text($input['domainCategory'] ?? 'Full-Stack Web & SaaS', 120),
+            rvit_clean_text($input['department'] ?? 'RVIT Autonomous, Guntur', 120),
+            $status,
+            rvit_clean_text($input['submissionDeadline'] ?? '', 80),
+            rvit_clean_text($input['teamSize'] ?? '1-4 Members', 80),
+            rvit_clean_text($input['prizePool'] ?? '', 220),
+            rvit_clean_text($input['opportunityNote'] ?? '', 300),
+            $desc,
+            json_encode($reqs, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            json_encode($criteria, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            json_encode($winners, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            $isPublished,
+            $actorName,
+            $id,
+        ]);
+    } else {
+        $maxOrder = (int)$pdo->query('SELECT COALESCE(MAX(sort_order), 0) FROM buildx_challenges')->fetchColumn();
+        $pdo->prepare(
+            'INSERT INTO buildx_challenges
+             (slug, title, domain_category, department, status, submission_deadline, team_size,
+              prize_pool, opportunity_note, description, requirements_json, criteria_json, winners_json,
+              is_published, sort_order, updated_by_name)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([
+            $slug,
+            $title,
+            rvit_clean_text($input['domainCategory'] ?? 'Full-Stack Web & SaaS', 120),
+            rvit_clean_text($input['department'] ?? 'RVIT Autonomous, Guntur', 120),
+            $status,
+            rvit_clean_text($input['submissionDeadline'] ?? '', 80),
+            rvit_clean_text($input['teamSize'] ?? '1-4 Members', 80),
+            rvit_clean_text($input['prizePool'] ?? '', 220),
+            rvit_clean_text($input['opportunityNote'] ?? '', 300),
+            $desc,
+            json_encode($reqs, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            json_encode($criteria, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            json_encode($winners, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            $isPublished,
+            $maxOrder + 10,
+            $actorName,
+        ]);
+        $id = (int)$pdo->lastInsertId();
+    }
+
+    rvit_log_activity('BUILDX_CHALLENGE_SAVED', 'buildx_challenge', $slug, ['id' => $id, 'status' => $status], $actor);
+    return ['ok' => true, 'id' => $id, 'challenges' => rvit_repo_list_buildx_challenges(false)];
+}
+
+function rvit_repo_delete_buildx_challenge(int $id, array $actor): array
+{
+    rvit_ensure_buildx_challenges_table();
+    $pdo = rvit_db();
+    $pdo->prepare('DELETE FROM buildx_challenges WHERE id = ?')->execute([$id]);
+    rvit_log_activity('BUILDX_CHALLENGE_DELETED', 'buildx_challenge', (string)$id, ['id' => $id], $actor);
+    return ['ok' => true, 'challenges' => rvit_repo_list_buildx_challenges(false)];
+}

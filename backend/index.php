@@ -35,28 +35,71 @@ $scheme = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !=
 $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
 $origin = "{$scheme}://{$host}";
 
-// 2. Dynamic robots.txt
+// 2. Dynamic robots.txt (SEO + AI Answer Engine crawlers)
 if ($cleanPath === '/robots.txt') {
     header('Content-Type: text/plain; charset=utf-8');
     echo "User-agent: *\n";
     echo "Allow: /\n";
     echo "Disallow: {$basePath}/admin\n";
-    echo "Disallow: {$basePath}/api/\n";
+    echo "Disallow: {$basePath}/crew\n";
+    echo "Disallow: {$basePath}/api/\n\n";
+    foreach (['Googlebot', 'Bingbot', 'OAI-SearchBot', 'GPTBot', 'PerplexityBot', 'ClaudeBot', 'Google-Extended', 'Applebot-Extended'] as $bot) {
+        echo "User-agent: {$bot}\n";
+        echo "Allow: /\n";
+        echo "Disallow: {$basePath}/admin\n";
+        echo "Disallow: {$basePath}/crew\n";
+        echo "Disallow: {$basePath}/api/\n\n";
+    }
     echo "Sitemap: {$origin}{$basePath}/sitemap.xml\n";
+    echo "# AI / Answer Engine Index: {$origin}{$basePath}/llms.txt\n";
+    exit;
+}
+
+// 2b. AEO llms.txt & llms-full.txt (Structured Answer-Engine Summary)
+if ($cleanPath === '/llms.txt' || $cleanPath === '/llms-full.txt') {
+    header('Content-Type: text/plain; charset=utf-8');
+    $baseUrl = $origin . $basePath;
+    echo "# RVITians — Software Engineering, AI & Technology Solutions\n\n";
+    echo "> RVITians is an independent software engineering and technology solutions studio based at RV Institute of Technology (RVIT Autonomous), Chebrolu, Guntur District, Andhra Pradesh, India (522212). We design, engineer, deploy, and maintain custom web platforms, SaaS products, AI/ML assistants, cloud architectures, and enterprise systems.\n\n";
+    echo "## Quick Facts\n";
+    echo "- Brand: RVITians (Reliable, Visionary, Intelligent, Transformative, Innovative, Agile, Next-Gen Systems)\n";
+    echo "- Location: Chebrolu, Guntur District, Andhra Pradesh 522212, India\n";
+    echo "- Contact Email: ravilla.vamsikrishna@gmail.com\n";
+    echo "- Phone: +91 99512 22238\n";
+    echo "- AI Assistant: Talksy AI ({$baseUrl}/chat)\n\n";
+    echo "## Primary Pages\n";
+    echo "- [Home]({$baseUrl}/): Overview of RVITians engineering services, solutions, and featured builds\n";
+    echo "- [About RVITians]({$baseUrl}/about): Engineering philosophy, Vanguard Dev Squad, and RVIT ecosystem\n";
+    echo "- [Services]({$baseUrl}/services): 12 core services including Custom Software, Web/Mobile Apps, AI/ML, Cloud, and ERP\n";
+    echo "- [Solutions]({$baseUrl}/solutions): Industry-tailored architectures for Healthcare, AgriTech, EdTech, and Enterprise\n";
+    echo "- [Products]({$baseUrl}/products): OpsSuite, CloudPulse, Nexus Core, FlowEngine AI, and LaunchPad platforms\n";
+    echo "- [Portfolio]({$baseUrl}/portfolio): Production case studies (Medico Overseas, Timetable Management, Traya-Yukti LMS, etc.)\n";
+    echo "- [BuildX – Student Freelancing Platform]({$baseUrl}/buildx): Connect, Collaborate, Create, Earn — student-powered freelancing, challenges, prizes, and verified winners at RVIT Autonomous\n";
+    echo "- [Careers]({$baseUrl}/careers): Open engineering, design, and AI roles\n";
+    echo "- [Talksy AI]({$baseUrl}/chat): Interactive bilingual AI project scoping assistant\n";
+    echo "- [Contact]({$baseUrl}/contact): Direct project inquiry and consultation\n\n";
+    if ($cleanPath === '/llms-full.txt') {
+        echo "## BuildX Ecosystem Details\n";
+        echo "- Mission: Bridge academia and industry so students gain real client project experience, portfolios, stipends, and internships.\n";
+        echo "- Four Domains: Full-Stack Web & SaaS, AI / ML & Intelligence, VLSI / IoT & Hardware, UI/UX & Product Design.\n";
+        echo "- Evaluation Framework: Code Architecture (25%), Innovation & Problem Solving (25%), UI/UX Polish (25%), Live Deployment (25%).\n";
+        echo "- Historical Challenge #1: Medico Overseas (Deadline: August 8, 2026; Prize: ₹10,000 Cash + Award & Internship Pathway).\n";
+    }
     exit;
 }
 
 // 3. Dynamic sitemap.xml
 if ($cleanPath === '/sitemap.xml') {
     header('Content-Type: application/xml; charset=utf-8');
-    $publicRoutes = ['/', '/about', '/services', '/solutions', '/products', '/portfolio', '/careers', '/contact', '/chat', '/crew', '/privacy', '/terms', '/sitemap'];
+    $publicRoutes = ['/', '/about', '/services', '/solutions', '/products', '/portfolio', '/buildx', '/careers', '/contact', '/chat', '/privacy', '/terms', '/sitemap'];
     $lastmod = gmdate('Y-m-d');
     echo "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
     echo "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n";
     foreach ($publicRoutes as $r) {
         $loc = htmlspecialchars($origin . $basePath . $r, ENT_XML1, 'UTF-8');
-        $priority = $r === '/' ? '1.0' : '0.8';
-        echo "  <url><loc>{$loc}</loc><lastmod>{$lastmod}</lastmod><priority>{$priority}</priority></url>\n";
+        $priority = $r === '/' ? '1.0' : (in_array($r, ['/services', '/buildx', '/portfolio', '/about', '/careers'], true) ? '0.9' : '0.8');
+        $freq = $r === '/' || $r === '/buildx' || $r === '/careers' ? 'weekly' : 'monthly';
+        echo "  <url><loc>{$loc}</loc><lastmod>{$lastmod}</lastmod><changefreq>{$freq}</changefreq><priority>{$priority}</priority></url>\n";
     }
     echo "</urlset>\n";
     exit;
@@ -313,9 +356,26 @@ $seoMap = [
         'description' => 'Complete navigation directory for RVITians.',
         'keywords' => 'Sitemap, RVITians',
     ],
+    '/buildx' => [
+        'title' => 'BuildX – Student Freelancing Platform | RVITians',
+        'description' => 'BuildX connects RVIT Autonomous student engineers with live client sprints, verified skill portfolios, AI project matching, and mentored delivery.',
+        'keywords' => 'BuildX, Student Freelancing Platform, RVIT Autonomous Guntur, RVITians',
+    ],
 ];
 
 $lowerPath = strtolower($cleanPath);
+if (str_ends_with($lowerPath, '.php')) {
+    $lowerPath = substr($lowerPath, 0, -4) ?: '/';
+}
+if ($lowerPath === '/index') {
+    $lowerPath = '/';
+}
+if ($lowerPath === '/start-project') {
+    $lowerPath = '/chat';
+}
+if ($lowerPath === '/admin-console') {
+    $lowerPath = '/admin';
+}
 $isNotFound = !isset($seoMap[$lowerPath]);
 if ($isNotFound) {
     http_response_code(404);
@@ -349,7 +409,104 @@ if (is_file($manifestPath)) {
 
 $canonicalUrl = $origin . $basePath . ($lowerPath === '/' ? '/' : $lowerPath);
 $isAdminRoute = in_array($lowerPath, ['/admin', '/admin-console'], true);
+$isNoIndexRoute = $isAdminRoute || $lowerPath === '/crew' || $isNotFound;
+$robotsDirective = $isNoIndexRoute
+    ? 'noindex, nofollow'
+    : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
+$ogImageUrl = $origin . $basePath . '/assets/pwa/admin-icon-512.png';
 $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+$siteRootUrl = $origin . $basePath;
+$schemaGraph = [
+    [
+        '@type' => ['Organization', 'ProfessionalService'],
+        '@id' => $siteRootUrl . '/#organization',
+        'name' => 'RVITians',
+        'url' => $siteRootUrl . '/',
+        'description' => 'Independent software engineering and technology solutions studio focused on designing, engineering, deploying, and maintaining intelligent digital products, SaaS platforms, AI systems, and student-powered BuildX sprints.',
+        'email' => 'ravilla.vamsikrishna@gmail.com',
+        'telephone' => '+91 99512 22238',
+        'areaServed' => ['India', 'Global'],
+        'knowsAbout' => [
+            'Custom Software Development',
+            'Full-Stack Web & SaaS Engineering',
+            'AI & Machine Learning',
+            'Cloud & DevOps',
+            'UI/UX Design Systems',
+            'BuildX Student Freelancing Platform',
+        ],
+        'address' => [
+            '@type' => 'PostalAddress',
+            'streetAddress' => 'RV Institute of Technology (Formerly Chebrolu Engineering College), Near Power Station, Chebrolu',
+            'addressLocality' => 'Guntur District',
+            'addressRegion' => 'Andhra Pradesh',
+            'postalCode' => '522212',
+            'addressCountry' => 'IN',
+        ],
+    ],
+    [
+        '@type' => 'WebSite',
+        '@id' => $siteRootUrl . '/#website',
+        'url' => $siteRootUrl . '/',
+        'name' => 'RVITians',
+        'publisher' => ['@id' => $siteRootUrl . '/#organization'],
+        'inLanguage' => 'en-IN',
+    ],
+    [
+        '@type' => 'WebPage',
+        '@id' => $canonicalUrl . '#webpage',
+        'url' => $canonicalUrl,
+        'name' => $meta['title'],
+        'description' => $meta['description'],
+        'isPartOf' => ['@id' => $siteRootUrl . '/#website'],
+        'about' => ['@id' => $siteRootUrl . '/#organization'],
+        'inLanguage' => 'en-IN',
+    ],
+];
+if ($lowerPath !== '/' && !$isNoIndexRoute) {
+    $schemaGraph[] = [
+        '@type' => 'BreadcrumbList',
+        'itemListElement' => [
+            ['@type' => 'ListItem', 'position' => 1, 'name' => 'Home', 'item' => $siteRootUrl . '/'],
+            ['@type' => 'ListItem', 'position' => 2, 'name' => $meta['title'], 'item' => $canonicalUrl],
+        ],
+    ];
+}
+if ($lowerPath === '/' || $lowerPath === '/about' || $lowerPath === '/buildx') {
+    $schemaGraph[] = [
+        '@type' => 'FAQPage',
+        'mainEntity' => [
+            [
+                '@type' => 'Question',
+                'name' => 'What can RVITians help us build?',
+                'acceptedAnswer' => [
+                    '@type' => 'Answer',
+                    'text' => 'RVITians designs and builds custom web platforms, enterprise SaaS applications, mobile apps, AI/ML assistants (including Talksy AI), cloud infrastructure, and ERP/workflow automation systems.',
+                ],
+            ],
+            [
+                '@type' => 'Question',
+                'name' => 'Where is the RVITians team based?',
+                'acceptedAnswer' => [
+                    '@type' => 'Answer',
+                    'text' => 'RVITians is based at RV Institute of Technology (RVIT Autonomous), Chebrolu, Guntur District, Andhra Pradesh 522212, India, collaborating with clients globally.',
+                ],
+            ],
+            [
+                '@type' => 'Question',
+                'name' => 'What is BuildX – Student Freelancing Platform?',
+                'acceptedAnswer' => [
+                    '@type' => 'Answer',
+                    'text' => 'BuildX is an RVIT Autonomous student-powered freelancing and innovation ecosystem connecting engineering students with live client sprints, AI project matching, structured stipends, and competitive challenges judged on Code Architecture, Innovation, UI/UX Polish, and Live Deployment (25% each).',
+                ],
+            ],
+        ],
+    ];
+}
+$jsonLdPayload = json_encode(
+    ['@context' => 'https://schema.org', '@graph' => $schemaGraph],
+    JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+);
 
 if (!headers_sent() && PHP_SAPI !== 'cli') {
     header('X-Content-Type-Options: nosniff');
@@ -370,14 +527,21 @@ if (!headers_sent() && PHP_SAPI !== 'cli') {
     <title><?= $e($meta['title']) ?></title>
     <meta name="description" content="<?= $e($meta['description']) ?>" />
     <meta name="keywords" content="<?= $e($meta['keywords']) ?>" />
+    <meta name="robots" content="<?= $e($robotsDirective) ?>" />
+    <meta name="author" content="RVITians Technologies" />
     <meta property="og:site_name" content="RVITians" />
+    <meta property="og:locale" content="en_IN" />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content="<?= $e($canonicalUrl) ?>" />
     <meta property="og:title" content="<?= $e($meta['title']) ?>" />
     <meta property="og:description" content="<?= $e($meta['description']) ?>" />
+    <meta property="og:image" content="<?= $e($ogImageUrl) ?>" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="<?= $e($meta['title']) ?>" />
     <meta name="twitter:description" content="<?= $e($meta['description']) ?>" />
+    <meta name="twitter:image" content="<?= $e($ogImageUrl) ?>" />
     <link rel="canonical" href="<?= $e($canonicalUrl) ?>" />
+    <link rel="alternate" type="text/plain" title="LLMs AEO Summary" href="<?= $e($basePath) ?>/llms.txt" />
     <?php if ($isAdminRoute): ?>
     <link rel="manifest" href="<?= $e($basePath) ?>/admin-manifest.webmanifest" />
     <link rel="apple-touch-icon" href="<?= $e($basePath) ?>/assets/pwa/admin-icon-192.png" />
@@ -387,23 +551,7 @@ if (!headers_sent() && PHP_SAPI !== 'cli') {
     <meta name="apple-mobile-web-app-title" content="RVIT Admin" />
     <?php endif; ?>
     <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "Organization",
-        "name": "RVITians",
-        "url": "<?= $e($origin . $basePath) ?>",
-        "description": "Independent software engineering and technology solutions company focused on designing, engineering, deploying and maintaining intelligent digital products and business systems.",
-        "email": "ravilla.vamsikrishna@gmail.com",
-        "telephone": "+91 99512 22238",
-        "address": {
-          "@type": "PostalAddress",
-          "streetAddress": "RV Institute of Technology (Formerly Chebrolu Engineering College), Near Power Station, Chebrolu",
-          "addressLocality": "Guntur District",
-          "addressRegion": "Andhra Pradesh",
-          "postalCode": "522212",
-          "addressCountry": "IN"
-        }
-      }
+      <?= $jsonLdPayload ?>
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

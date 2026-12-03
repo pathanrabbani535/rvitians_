@@ -9,6 +9,7 @@ import {
 } from 'react';
 import {
   Activity,
+  Award,
   Bell,
   Bot,
   Box,
@@ -35,6 +36,7 @@ import {
   Settings,
   Share2,
   Shield,
+  Snowflake,
   Sun,
   UserCheck,
   Users,
@@ -63,6 +65,7 @@ import {
   RequestsView,
 } from '../components/command-center/OperationsViews';
 import {
+  BuildXChallengesView,
   CareersView,
   CompanyInfoView,
   FaqsView,
@@ -76,6 +79,7 @@ import {
 import {
   AdminUsersView,
   AuditLogsView,
+  SeasonalAtmosphereView,
   SettingsBackupsView,
 } from '../components/command-center/SystemViews';
 import {
@@ -143,6 +147,7 @@ const NAV_GROUPS: NavGroupConfig[] = [
       { id: 'team_communication', label: 'Team Communication', icon: <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" /> },
       { id: 'careers', label: 'Career Applications', icon: <UserCheck className="w-4 h-4 shrink-0" aria-hidden="true" />, badgeKey: 'newCareers' },
       { id: 'positions', label: 'Open Positions', icon: <Briefcase className="w-4 h-4 shrink-0" aria-hidden="true" /> },
+      { id: 'buildx_challenges', label: 'BuildX Challenges', icon: <Award className="w-4 h-4 shrink-0" aria-hidden="true" /> },
     ],
   },
   {
@@ -154,6 +159,7 @@ const NAV_GROUPS: NavGroupConfig[] = [
       { id: 'faqs', label: 'FAQs', icon: <HelpCircle className="w-4 h-4 shrink-0" aria-hidden="true" /> },
       { id: 'company', label: 'Company Information', icon: <Building2 className="w-4 h-4 shrink-0" aria-hidden="true" /> },
       { id: 'social', label: 'Social Media', icon: <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" /> },
+      { id: 'seasonal', label: 'Seasonal Atmosphere', icon: <Snowflake className="w-4 h-4 shrink-0" aria-hidden="true" /> },
     ],
   },
   {
@@ -186,12 +192,14 @@ const VIEW_LABELS: Record<CcViewId, { group: string; title: string }> = {
   team_communication: { group: 'People & Recruitment', title: 'Team Communication' },
   careers: { group: 'People & Recruitment', title: 'Career Applications' },
   positions: { group: 'People & Recruitment', title: 'Open Positions' },
+  buildx_challenges: { group: 'People & Recruitment', title: 'BuildX Challenges & Winners' },
   portfolio: { group: 'Website Management', title: 'Portfolio Projects' },
   vanguard: { group: 'Website Management', title: 'Vanguard Core Squad' },
   services: { group: 'Website Management', title: 'Services' },
   faqs: { group: 'Website Management', title: 'FAQs' },
   company: { group: 'Website Management', title: 'Company Information' },
   social: { group: 'Website Management', title: 'Social Media' },
+  seasonal: { group: 'Website Management', title: 'Seasonal Atmosphere' },
   talksy: { group: 'Products', title: 'Talksy AI' },
   products: { group: 'Products', title: 'Other Products' },
   users: { group: 'System', title: 'Admin Users & Roles' },
@@ -212,13 +220,13 @@ const ROLE_ALLOWED_VIEWS: Record<string, Set<CcViewId>> = {
   admin: new Set([
     'dashboard',
     'inquiries', 'requests', 'active_projects', 'clients',
-    'team_directory', 'crm_team', 'projects_built', 'team_workspace', 'team_communication', 'careers', 'positions',
-    'portfolio', 'vanguard', 'services', 'faqs', 'company', 'social',
+    'team_directory', 'crm_team', 'projects_built', 'team_workspace', 'team_communication', 'careers', 'positions', 'buildx_challenges',
+    'portfolio', 'vanguard', 'services', 'faqs', 'company', 'social', 'seasonal',
     'talksy', 'products',
   ]),
   operations_manager: new Set([
     'dashboard', 'inquiries', 'requests', 'active_projects', 'clients',
-    'team_directory', 'projects_built', 'team_workspace', 'team_communication', 'social',
+    'team_directory', 'projects_built', 'team_workspace', 'team_communication', 'social', 'seasonal',
   ]),
   hr_manager: new Set([
     'dashboard', 'team_directory', 'projects_built', 'team_workspace', 'team_communication', 'careers',
@@ -230,7 +238,7 @@ const ROLE_ALLOWED_VIEWS: Record<string, Set<CcViewId>> = {
     'dashboard', 'team_directory', 'projects_built', 'team_workspace', 'team_communication',
   ]),
   content_manager: new Set([
-    'dashboard', 'portfolio', 'projects_built', 'vanguard', 'services', 'faqs', 'company', 'social', 'talksy', 'products',
+    'dashboard', 'portfolio', 'projects_built', 'vanguard', 'services', 'faqs', 'company', 'social', 'seasonal', 'talksy', 'products',
   ]),
   developer: new Set([
     'dashboard', 'requests', 'active_projects', 'team_directory', 'projects_built', 'team_workspace', 'team_communication', 'talksy',
@@ -684,6 +692,8 @@ export function AdminConsolePage({ onNavigate, theme, onToggleTheme }: AdminCons
         return <CareersView {...sharedProps} />;
       case 'positions':
         return <PositionsView {...sharedProps} />;
+      case 'buildx_challenges':
+        return <BuildXChallengesView {...sharedProps} />;
       case 'portfolio':
         return <PortfolioView {...sharedProps} />;
       case 'vanguard':
@@ -701,6 +711,8 @@ export function AdminConsolePage({ onNavigate, theme, onToggleTheme }: AdminCons
         return <CompanyInfoView {...sharedProps} />;
       case 'social':
         return <SocialMediaView {...sharedProps} />;
+      case 'seasonal':
+        return <SeasonalAtmosphereView {...sharedProps} />;
       case 'talksy':
         return <TalksyAiView {...sharedProps} />;
       case 'products':

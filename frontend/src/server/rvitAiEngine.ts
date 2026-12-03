@@ -161,7 +161,10 @@ ${known.length > 0 ? known.join('\n') : '  (None collected yet)'}
 
 ${APPROVED_RVIT_KNOWLEDGE}
 
-Keep every reply concise (1-3 crisp sentences, no numbered form dumps unless summarizing), strictly aligned with Stage "${stage}". Never claim an enquiry was submitted before the backend confirms it.`;
+RESPONSIVENESS, DOUBLE-CHECK & RECTIFICATION:
+- Directly acknowledge what the user just wrote in their message before asking the next question.
+- Whenever a detail (name, business, phone, email, goal) is captured or updated, echo it back clearly so the user can double-check it and fix it if anything is incorrect.
+- Keep every reply concise (1-3 crisp sentences, no numbered form dumps unless summarizing), strictly aligned with Stage "${stage}". Never claim an enquiry was submitted before the backend confirms it.`;
 }
 
 export async function runScopingTurn(
@@ -230,6 +233,23 @@ export async function runScopingTurn(
   }
 
   const baseState = baseline.draft.discoveryState || {};
+  const preserveDeterministic = new Set([
+    'invalid_email',
+    'invalid_phone',
+    'invalid_name',
+    'confirm_email_typo',
+    'rectify_email',
+    'rectify_phone',
+    'rectify_name',
+    'rectify_org',
+  ]);
+  if (baseState.intent && preserveDeterministic.has(baseState.intent)) {
+    return {
+      ok: true,
+      ...baseline,
+      engineMode: 'heuristic',
+    };
+  }
   const activeLang = baseState.preferredLanguage || 'en';
   const teluguStyle = baseState.teluguStyle || 'script';
   const activeStage = baseState.stage || 'GREETING';

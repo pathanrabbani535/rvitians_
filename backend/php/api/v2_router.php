@@ -763,8 +763,14 @@ try {
 
     if ($path === '/api/rvit/social-links') {
         rvit_v2_require_method($method, 'GET');
-        $links = rvit_db_try() ? rvit_cc_format_social_links(rvit_repo_list_social_links(false)) : [];
-        rvit_json_response(['ok' => true, 'links' => $links]);
+        $hasDb = (bool)rvit_db_try();
+        $links = $hasDb ? rvit_cc_format_social_links(rvit_repo_list_social_links(false)) : [];
+        $sys = $hasDb ? rvit_repo_get_system_settings() : [];
+        rvit_json_response([
+            'ok' => true,
+            'links' => $links,
+            'seasonalAtmosphere' => $sys['seasonalAtmosphere'] ?? 'auto',
+        ]);
     }
 
     if ($path === '/api/rvit/portfolio') {
@@ -857,6 +863,14 @@ try {
         ]);
     }
 
+    if ($path === '/api/rvit/buildx/challenges') {
+        rvit_v2_require_method($method, 'GET');
+        rvit_json_response([
+            'ok' => true,
+            'challenges' => rvit_repo_list_buildx_challenges(true),
+        ]);
+    }
+
     if ($path === '/api/careers' || $path === '/api/rvit/careers') {
         rvit_v2_require_method($method, 'POST');
         $rl = rvit_check_rate_limit('careers_' . rvit_client_ip(), 15, 60);
@@ -934,11 +948,14 @@ try {
         }
 
         $draft = rvit_sanitize_draft(is_array($data['draft'] ?? null) ? $data['draft'] : []);
+        $prevDraftSnapshot = $draft;
         $scoped = rvit_scope_turn($message, $draft);
         $reply = $scoped['reply'];
         $updatedDraft = $scoped['draft'];
         $state = is_array($updatedDraft['discoveryState'] ?? null) ? $updatedDraft['discoveryState'] : [];
         $activeStage = (string)($state['stage'] ?? 'GREETING');
+        $activeMode = (string)($state['conversationMode'] ?? 'greeting');
+        $activeIntent = (string)($state['intent'] ?? mb_strtolower($activeStage));
         $activeLang = (string)($state['preferredLanguage'] ?? 'en');
         $teluguStyle = (string)($state['teluguStyle'] ?? 'script');
         $categoryLocked = !empty($state['categoryLocked']);
@@ -958,17 +975,37 @@ try {
         $liveLlmEnabled = env_val('TALKSY_LIVE_LLM', '1') !== '0';
         $cooldownFile = STORAGE_DIR . '/llm_cooldown.txt';
         $llmInCooldown = is_file($cooldownFile) && ((int)@file_get_contents($cooldownFile) > time());
+        $preserveDeterministicReply = $activeStage === 'LEAD_CAPTURE'
+            || $activeStage === 'ENQUIRY_SUBMISSION'
+            || $activeStage === 'COMPLETED'
+            || $activeMode === 'advisory'
+            || in_array($activeIntent, [
+                'greeting',
+                'advisory_entry',
+                'repair',
+                'language_preference',
+                'project_scoping_start',
+                'invalid_email',
+                'invalid_phone',
+                'invalid_name',
+                'confirm_email_typo',
+                'rectify_email',
+                'rectify_phone',
+                'rectify_name',
+                'rectify_org',
+                'business_advice',
+                'budget_concern',
+                'pricing_inquiry',
+                'exploring',
+                'technical_question',
+                'service_comparison',
+                'competitor_comparison',
+                'customer_uncertainty',
+                'contact_refusal',
+                'project_change',
+            ], true);
 
-        if ($liveLlmEnabled && !$llmInCooldown && !$scoped['guardrailTriggered'] && function_exists('curl_init') && ($openRouterKey !== '' || $geminiKey !== '')) {
-            $systemPrompt = 'You are Talksy AI (never say RVIT AI), RVITians intelligent, warm, witty project guide.
-Rules:
-1. Understand ANY message naturally — including casual banter, English, Telugu script, Tenglish (Telugu in English letters), and Hinglish (Hindi in English letters).
-2. Language rule: if the user writes in Telugu or Tenglish, reply in natural Tenglish (Telugu words written in English letters, never Telugu script unless asked); if Hindi/Hinglish, reply in natural Hinglish (English letters); otherwise reply in natural English.
-3. Answer direct questions and banter directly FIRST — never repeat canned prompts or ignore what the user just asked.
-4. Only ask for contact details (name, company/personal project, email/phone) after the user wants to proceed with a project enquiry, asking ONE thing at a time and never re-asking what is already known.
-5. Never invent developer headcount, fixed pricing, or guaranteed deadlines.
-6. Extract entities ONLY when explicitly and unambiguously stated by the user. NEVER treat casual words, greetings, slang (e.g. "ra tammudu", "how r u", "bro"), industries (e.g. "healthcare", "fintech"), or cities (e.g. "Mumbai", "Hyderabad") as clientName or organization.
-Known draft: clientName=' . $updatedDraft['clientName'] . ', organization=' . $updatedDraft['organization'] . ', service=' . $updatedDraft['recommendedService'] . ', projectGoal=' . $updatedDraft['projectGoal'] . ', email=' . $updatedDraft['email'] . ', phone=' . $updatedDraft['phone'] . ', features=' . implode(', ', $updatedDraft['features']);
+        if ($liveLlmEnabled && !$llmInCooldown && !$scoped['guardrailTriggered'] && !$preserveDeterministicReply && function_exists('curl_init') && ($openRouterKey !== '' || $geminiKey !== '')) {
             $teluguRule = $teluguStyle === 'transliteration'
                 ? 'Visitor requested transliteration (Tenglish), so reply in respectful Telugu in English letters (Meeru, Meeku, Cheppagalara).'
                 : 'DEFAULT TELUGU RULE: When preferredLanguage=te, respond in natural, grammatically fluent TELUGU SCRIPT (తెలుగు లిపి) with respectful forms (మీరు, మీకు, మీ, అండి, గారు, చెప్పగలరా?, కావాలనుకుంటున్నారా?). Never default to Tenglish unless requested.';
@@ -987,12 +1024,15 @@ Known draft: clientName=' . $updatedDraft['clientName'] . ', organization=' . $u
                 . "- ALWAYS speak with dignity and respect. NEVER use 'bro', 'dude', 'రా', 'బే', 'నువ్వు', 'నీకు', 'చెప్పు', 'ఏం చేస్తున్నాం మనం?', or 'మా మజా'.\n"
                 . "- {$teluguRule}\n"
                 . "- Keep preferredLanguage='{$activeLang}' across turns unless user explicitly switches languages.\n"
+                . "- Directly acknowledge what the user just wrote, echo any newly captured details so they can double-check them, and invite correction if anything is inaccurate.\n"
+                . "- NEVER guarantee business growth, customers, sales, profit, or ROI. Always explain both benefits and risks honestly.\n"
                 . "- NEVER treat ordinary words, respect demands, or banter ('Maryada', 'Cooking', 'That\'s good', 'Next', 'Requirements confirmed', 'Pandla vyaparam', 'Ra tammudu') as clientName or organization.\n"
                 . "- Current Workflow Stage: {$activeStage}. " . ($leadStageNote !== '' ? $leadStageNote . ' ' : '')
+                . (($activeStage === 'GREETING' || $activeStage === 'PROJECT_DISCOVERY') ? "Do NOT ask for the user's name yet and do NOT assume a project type until the user tells you what they want to build. " : '')
                 . ($categoryLocked ? "Category LOCKED to '" . $updatedDraft['recommendedService'] . "' — NEVER switch to AI & Machine Learning or unrelated services.\n" : "\n")
                 . "Known draft: clientName=" . $updatedDraft['clientName']
                 . ", organization=" . $updatedDraft['organization']
-                . ", service=" . $updatedDraft['recommendedService']
+                . ", service=" . ($updatedDraft['projectType'] !== '' ? $updatedDraft['recommendedService'] : '(not selected yet)')
                 . ", purpose=" . (string)($state['projectPurpose'] ?? '')
                 . ", projectGoal=" . $updatedDraft['projectGoal']
                 . ", email=" . $updatedDraft['email']
@@ -1000,7 +1040,6 @@ Known draft: clientName=' . $updatedDraft['clientName'] . ', organization=' . $u
                 . ", features=" . implode(', ', $updatedDraft['features']);
 
             if ($openRouterKey !== '') {
-                $msgs = [['role' => 'system', 'content' => $systemPrompt . ' Reply in 1-3 clear, friendly sentences.']];
                 $msgs = [['role' => 'system', 'content' => $systemPrompt . ' Reply in 1-3 clear, respectful sentences.']];
                 foreach ($history as $h) {
                     $msgs[] = $h;
@@ -1122,28 +1161,31 @@ Known draft: clientName=' . $updatedDraft['clientName'] . ', organization=' . $u
                         }
                         if (!empty($parsedAi['clientName']) && is_string($parsedAi['clientName']) && $updatedDraft['clientName'] === '') {
                             $aiName = rvit_clean_text($parsedAi['clientName'], 80);
-                            if ($aiName !== '' && !preg_match('/\b(tammudu|ra|bro|how|what|why|healthcare|fintech|education|chestanu|chesanu|anali|kavali|unnay|clothing|telugu|hindi|kaadu|avunu|maryada|mariyada|respectful|respectfully|cooking|pandla|vyaparam|kosam|next|confirmed|requirements|thats)\b/i', $aiName)) {
+                            if ($aiName !== '' && preg_match('/^[A-Za-z\s.\'-]{2,60}$/', $aiName) && !preg_match('/\b(hru|hr|hw|wyd|wbu|nm|sup|lol|omg|idk|thx|ty|ok|kk|hmm|test|none|tammudu|ra|bro|how|what|why|healthcare|fintech|education|chestanu|chesanu|anali|kavali|unnay|clothing|telugu|hindi|kaadu|avunu|maryada|mariyada|respectful|respectfully|cooking|pandla|vyaparam|kosam|next|confirmed|requirements|thats)\b/i', $aiName)) {
                                 $updatedDraft['clientName'] = $aiName;
                             }
-                            if (!empty($parsedAi['phone']) && is_string($parsedAi['phone']) && strlen(preg_replace('/\D/', '', $parsedAi['phone'])) >= 7) {
-                                $updatedDraft['phone'] = rvit_clean_text($parsedAi['phone'], 40);
                         }
                         if (!empty($parsedAi['organization']) && is_string($parsedAi['organization']) && $updatedDraft['organization'] === '') {
                             $aiOrg = rvit_clean_text($parsedAi['organization'], 80);
-                            if ($aiOrg !== '' && !preg_match('/^(?:maryada|mariyada|cooking|next|confirmed|requirements confirmed|pandla vyaparam)$/i', $aiOrg)) {
+                            if ($aiOrg !== '' && !preg_match('/^\d+$/', $aiOrg) && !preg_match('/^(?:maryada|mariyada|cooking|next|confirmed|requirements confirmed|pandla vyaparam)$/i', $aiOrg)) {
                                 $updatedDraft['organization'] = $aiOrg;
                             }
                         }
                         if (!empty($parsedAi['email']) && is_string($parsedAi['email']) && filter_var($parsedAi['email'], FILTER_VALIDATE_EMAIL)) {
                             $updatedDraft['email'] = rvit_clean_text($parsedAi['email'], 190);
                         }
-                        if (!empty($parsedAi['phone']) && is_string($parsedAi['phone']) && strlen(preg_replace('/\D/', '', $parsedAi['phone'])) >= 7) {
-                            $updatedDraft['phone'] = rvit_clean_text($parsedAi['phone'], 40);
+                        if (!empty($parsedAi['phone']) && is_string($parsedAi['phone'])) {
+                            $aiPhoneClean = rvit_clean_text($parsedAi['phone'], 40);
+                            $aiPhoneDigits = (string)preg_replace('/\D/', '', $aiPhoneClean);
+                            if (strlen($aiPhoneDigits) >= 7 && strlen($aiPhoneDigits) <= 15 && !preg_match('/^(\d)\1{6,}$/', $aiPhoneDigits) && !preg_match('/^(?:19|20)\d{2}\s*[-–\/]\s*(?:19|20)\d{2}$/', $aiPhoneClean)) {
+                                $updatedDraft['phone'] = $aiPhoneClean;
+                            }
                         }
                         if (!$categoryLocked) {
                             if (!empty($parsedAi['projectType']) && is_string($parsedAi['projectType'])) {
                                 $updatedDraft['projectType'] = rvit_clean_text($parsedAi['projectType'], 120);
                             }
+                        }
                         if (!empty($parsedAi['projectGoal']) && is_string($parsedAi['projectGoal']) && $updatedDraft['projectGoal'] === '') {
                             $updatedDraft['projectGoal'] = rvit_clean_text($parsedAi['projectGoal'], 500);
                         }
@@ -1178,27 +1220,41 @@ Known draft: clientName=' . $updatedDraft['clientName'] . ', organization=' . $u
                 }
             }
         }
-    }
-}
 
         // Sync leadStep after AI merge so UI & next turn stay accurate
         $newLeadStep = rvit_get_lead_capture_step($updatedDraft);
         if (is_array($updatedDraft['discoveryState'] ?? null)) {
             $updatedDraft['discoveryState']['leadStep'] = $newLeadStep;
-            $updatedDraft['discoveryState']['askedForName'] = ($newLeadStep === 'full_name');
+            $updatedDraft['discoveryState']['askedForName'] = (($updatedDraft['discoveryState']['stage'] ?? '') === 'LEAD_CAPTURE' && $newLeadStep === 'full_name');
             if ($activeStage === 'LEAD_CAPTURE' && $newLeadStep === 'done') {
                 $updatedDraft['discoveryState']['stage'] = 'ENQUIRY_SUBMISSION';
                 $updatedDraft['discoveryState']['readyToConfirmEnquiry'] = true;
             }
         }
 
+        $phoneDeclinedNow = !empty($updatedDraft['discoveryState']['phoneDeclined']);
         $readyToSubmit = $updatedDraft['clientName'] !== ''
             && $updatedDraft['projectGoal'] !== ''
-            && ($updatedDraft['email'] !== '' || $updatedDraft['phone'] !== '');
+            && $updatedDraft['email'] !== ''
+            && ($updatedDraft['phone'] !== '' || $phoneDeclinedNow);
+
+        $fieldUpdates = [];
+        foreach (['clientName', 'organization', 'email', 'phone', 'projectType', 'recommendedService', 'projectGoal', 'timeline', 'budgetRange'] as $fk) {
+            if (($updatedDraft[$fk] ?? '') !== ($prevDraftSnapshot[$fk] ?? '')) {
+                $fieldUpdates[$fk] = $updatedDraft[$fk];
+            }
+        }
+        if (($updatedDraft['features'] ?? []) !== ($prevDraftSnapshot['features'] ?? [])) {
+            $fieldUpdates['features'] = $updatedDraft['features'];
+        }
 
         rvit_json_response([
             'ok' => true,
+            'success' => true,
             'reply' => $reply,
+            'intent' => $activeIntent,
+            'field_updates' => $fieldUpdates,
+            'project_state' => $updatedDraft['discoveryState'] ?? [],
             'draft' => $updatedDraft,
             'readyToSubmit' => $readyToSubmit,
             'guardrailTriggered' => $scoped['guardrailTriggered'],
@@ -2047,6 +2103,42 @@ Known draft: clientName=' . $updatedDraft['clientName'] . ', organization=' . $u
         rvit_json_response(['ok' => true]);
     }
 
+    // BuildX Challenges, Prizes & Winners CMS
+    if ($path === '/api/rvit/cc/buildx/challenges') {
+        rvit_v2_require_method($method, 'GET', 'POST');
+        $user = rvit_v2_require_admin('positions.manage');
+        if (!in_array($user['role'] ?? '', ['super_admin', 'admin'], true)) {
+            rvit_json_response(['ok' => false, 'error' => 'Only Admins can manage BuildX challenges.'], 403);
+        }
+        if ($method === 'GET') {
+            rvit_json_response(['ok' => true, 'challenges' => rvit_repo_list_buildx_challenges(false)]);
+        }
+        $res = rvit_repo_save_buildx_challenge(rvit_read_json_input(), $user);
+        if (empty($res['ok'])) {
+            rvit_json_response($res, 422);
+        }
+        rvit_json_response($res, 201);
+    }
+
+    if (preg_match('#^/api/rvit/cc/buildx/challenges/([^/]+)$#', $path, $m)) {
+        rvit_v2_require_method($method, 'PATCH', 'DELETE');
+        $user = rvit_v2_require_admin('positions.manage');
+        if (!in_array($user['role'] ?? '', ['super_admin', 'admin'], true)) {
+            rvit_json_response(['ok' => false, 'error' => 'Only Admins can manage BuildX challenges.'], 403);
+        }
+        $id = (int)$m[1];
+        if ($method === 'DELETE') {
+            rvit_json_response(rvit_repo_delete_buildx_challenge($id, $user));
+        }
+        $data = rvit_read_json_input();
+        $data['id'] = $id;
+        $res = rvit_repo_save_buildx_challenge($data, $user);
+        if (empty($res['ok'])) {
+            rvit_json_response($res, 422);
+        }
+        rvit_json_response($res);
+    }
+
     // Portfolio CMS
     if ($path === '/api/rvit/cc/portfolio') {
         rvit_v2_require_method($method, 'GET', 'POST');
@@ -2488,6 +2580,27 @@ Known draft: clientName=' . $updatedDraft['clientName'] . ', organization=' . $u
             rvit_json_response(['ok' => true, 'settings' => rvit_repo_get_system_settings()]);
         }
         rvit_json_response(['ok' => true, 'settings' => rvit_repo_update_system_settings(rvit_read_json_input(), $user)]);
+    }
+
+    if ($path === '/api/rvit/cc/seasonal') {
+        rvit_v2_require_method($method, 'GET', 'PUT');
+        $user = rvit_v2_require_admin();
+        $role = (string)($user['role'] ?? '');
+        if (
+            !in_array($role, ['super_admin', 'admin', 'operations_manager', 'content_manager'], true) &&
+            !rvit_user_can($user, 'settings.manage')
+        ) {
+            rvit_json_response(['ok' => false, 'error' => 'Insufficient permissions for this action.'], 403);
+        }
+        if ($method === 'GET') {
+            $sys = rvit_repo_get_system_settings();
+            rvit_json_response(['ok' => true, 'seasonalAtmosphere' => $sys['seasonalAtmosphere'] ?? 'auto']);
+        }
+        $data = rvit_read_json_input();
+        $sys = rvit_repo_get_system_settings();
+        $sys['seasonalAtmosphere'] = $data['seasonalAtmosphere'] ?? ($sys['seasonalAtmosphere'] ?? 'auto');
+        $updated = rvit_repo_update_system_settings($sys, $user);
+        rvit_json_response(['ok' => true, 'seasonalAtmosphere' => $updated['seasonalAtmosphere'] ?? 'auto']);
     }
 
     if ($path === '/api/rvit/cc/backup/manifest') {

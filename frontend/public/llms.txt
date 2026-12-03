@@ -1,0 +1,23 @@
+# RVITians — Software Engineering, AI & Technology Solutions
+
+> RVITians is an independent software engineering and technology solutions studio based at RV Institute of Technology (RVIT Autonomous), Chebrolu, Guntur District, Andhra Pradesh, India (522212). We design, engineer, deploy, and maintain custom web platforms, SaaS products, AI/ML assistants, cloud architectures, and enterprise systems.
+
+## Quick Facts
+- Brand: RVITians (Reliable, Visionary, Intelligent, Transformative, Innovative, Agile, Next-Gen Systems)
+- Location: Chebrolu, Guntur District, Andhra Pradesh 522212, India
+- Contact Email: ravilla.vamsikrishna@gmail.com
+- Phone: +91 99512 22238
+- AI Assistant: Talksy AI (/chat)
+
+## Primary Pages
+- / — Home: Overview of RVITians engineering services, solutions, and featured builds
+- /about — About RVITians: Engineering philosophy, Vanguard Dev Squad, and RVIT ecosystem
+- /services — Services: 12 core services including Custom Software, Web/Mobile Apps, AI/ML, Cloud, and ERP
+- /solutions — Solutions: Industry-tailored architectures for Healthcare, AgriTech, EdTech, and Enterprise
+- /products — Products: OpsSuite, CloudPulse, Nexus Core, FlowEngine AI, and LaunchPad platforms
+- /portfolio — Portfolio: Production case studies (Medico Overseas, Timetable Management, Traya-Yukti LMS)
+- /buildx — BuildX – Student Freelancing Platform: Connect, Collaborate, Create, Earn — student-powered freelancing, challenges, prizes, and verified winners
+- /careers — Careers: Open engineering, design, and AI roles
+- /chat — Talksy AI: Interactive bilingual AI project scoping assistant
+- /contact — Contact: Direct project inquiry and consultation
+

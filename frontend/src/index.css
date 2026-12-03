@@ -2533,6 +2533,60 @@
   animation: briefSyncFlash 1.5s ease-out;
 }
 
+@keyframes talksyBotFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1.03);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0) scale(1.045);
+  }
+}
+
+.talksy-bot-float {
+  animation: talksyBotFloat 3.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .talksy-bot-float {
+    animation: none !important;
+  }
+}
+
+@keyframes snowCapGrow {
+  0% {
+    opacity: 0;
+    transform: scaleY(0.12);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+.snow-cap-layer-1 {
+  transform-origin: center bottom;
+  animation: snowCapGrow 7s ease-out 0.8s 1 both;
+}
+
+.snow-cap-layer-2 {
+  transform-origin: center bottom;
+  animation: snowCapGrow 8s ease-out 7.5s 1 both;
+}
+
+.snow-cap-layer-3 {
+  transform-origin: center bottom;
+  animation: snowCapGrow 9s ease-out 15s 1 both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snow-cap-layer-1,
+  .snow-cap-layer-2,
+  .snow-cap-layer-3 {
+    animation: none !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chat-msg-enter,
   .brief-sync-flash {

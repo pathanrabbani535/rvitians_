@@ -1,15 +1,16 @@
 /**
- * RVITians — Secondary Development / Preview Node.js + Express Server (Flat JSON Storage)
+ * RVITians — Production Node.js + Express Server (MongoDB Atlas + JSON Cache)
  *
- * NOTE: Authoritative production backend is PHP 8.2+ + MySQL PDO via index.php and php/api/v2_router.php.
- * This server is intended strictly for local Vite HMR development & preview workflows.
+ * Serves both local Vite HMR development and Vercel serverless API routes (/api/*).
  */
 import 'dotenv/config';
+import dotenv from 'dotenv';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { createServer as createViteServer } from 'vite';
+import { MongoPersistence } from '../frontend/src/server/mongoPersistence.ts';
 import { runScopingTurn } from '../frontend/src/server/rvitAiEngine.ts';
 import { CommandCenterStore } from '../frontend/src/server/rvitCommandCenterStore.ts';
 import { ProjectRequestRepository } from '../frontend/src/server/rvitRepository.ts';
@@ -28,14 +29,20 @@ import {
   type ContactFormInput,
 } from '../frontend/src/utils/rvitiansLogic.ts';
 
-const PORT = 3000;
-const ROOT_DIR = process.cwd();
-const STORAGE_DIR = path.join(ROOT_DIR, 'backend', 'storage');
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+dotenv.config({ path: path.join(__dirname, '.env') });
+
+const PORT = Number(process.env.PORT) || 3000;
+const ROOT_DIR = path.resolve(__dirname, '..');
+const SEED_DIR = path.join(__dirname, 'storage');
+const STORAGE_DIR = process.env.VERCEL ? path.join('/tmp', 'rvitians-storage') : SEED_DIR;
 const INQUIRIES_FILE = path.join(STORAGE_DIR, 'inquiries.json');
 const CAREERS_FILE = path.join(STORAGE_DIR, 'careers.json');
 
 const repository = new ProjectRequestRepository(STORAGE_DIR);
 const ccStore = new CommandCenterStore(repository, STORAGE_DIR);
+let mongoPersistence: MongoPersistence | null = null;
 
 const chatRateLimiter = new SlidingWindowRateLimiter(60_000, 45);
 const submitRateLimiter = new SlidingWindowRateLimiter(60_000, 30);
@@ -73,6 +80,18 @@ function appendJsonRecord<T>(filePath: string, record: T): void {
   const tempPath = `${filePath}.${crypto.randomBytes(6).toString('hex')}.tmp`;
   fs.writeFileSync(tempPath, JSON.stringify(existing, null, 2), 'utf8');
   fs.renameSync(tempPath, filePath);
+
+  if (mongoPersistence) {
+    if (filePath === INQUIRIES_FILE) {
+      void mongoPersistence.saveInquiries(existing).catch((err) => {
+        console.error('[MongoDB] Failed to persist inquiry:', err);
+      });
+    } else if (filePath === CAREERS_FILE) {
+      void mongoPersistence.saveCareers(existing).catch((err) => {
+        console.error('[MongoDB] Failed to persist career:', err);
+      });
+    }
+  }
 }
 
 function getClientIp(req: Request): string {
@@ -214,7 +233,21 @@ function handleContactSubmission(req: Request, res: Response): void {
   });
 }
 
-async function startServer() {
+let appPromise: Promise<express.Express> | null = null;
+
+export async function createApp(): Promise<express.Express> {
+  const mongoUri = process.env.MONGODB_URI?.trim();
+  if (mongoUri) {
+    const dbName = process.env.MONGODB_DB_NAME?.trim() || 'rvitians';
+    const mongo = new MongoPersistence(mongoUri, dbName);
+    await mongo.connect();
+    await mongo.hydrateToStorageDir(STORAGE_DIR, SEED_DIR);
+    repository.setPersistenceHook(mongo);
+    ccStore.setPersistenceHook(mongo);
+    mongoPersistence = mongo;
+    console.log(`[RVITians] MongoDB connected (${dbName})`);
+  }
+
   const app = express();
   app.disable('x-powered-by');
 
@@ -596,6 +629,7 @@ async function startServer() {
     res.json({
       ok: true,
       links: repository.getSocialLinks(),
+      seasonalAtmosphere: ccStore.getSettings().seasonalAtmosphere || 'auto',
     });
   });
 
@@ -1115,6 +1149,24 @@ async function startServer() {
   app.put('/api/rvit/cc/settings', requireAdmin, async (req, res) => {
     const settings = await ccStore.updateSettings(req.body ?? {});
     res.json({ ok: true, settings });
+  });
+
+  app.get('/api/rvit/cc/seasonal', requireAdmin, (_req, res) => {
+    res.json({
+      ok: true,
+      seasonalAtmosphere: ccStore.getSettings().seasonalAtmosphere || 'auto',
+    });
+  });
+
+  app.put('/api/rvit/cc/seasonal', requireAdmin, async (req, res) => {
+    const body = req.body ?? {};
+    const settings = await ccStore.updateSettings({
+      seasonalAtmosphere: body.seasonalAtmosphere,
+    });
+    res.json({
+      ok: true,
+      seasonalAtmosphere: settings.seasonalAtmosphere || 'auto',
+    });
   });
 
   app.get('/api/rvit/cc/backup/manifest', requireAdmin, (_req, res) => {
@@ -1861,23 +1913,40 @@ async function startServer() {
     res.json({ ok: true, career: updated });
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
-    const distDir = path.join(ROOT_DIR, 'dist');
+  } else if (!process.env.VERCEL) {
+    const distDir = path.join(ROOT_DIR, 'frontend', 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server listening on http://localhost:${PORT}`);
-  });
+  return app;
 }
 
-startServer();
+export function getApp(): Promise<express.Express> {
+  if (!appPromise) {
+    appPromise = createApp();
+  }
+  return appPromise;
+}
+
+if (!process.env.VERCEL) {
+  getApp()
+    .then((app) => {
+      app.listen(PORT, '0.0.0.0', () => {
+        console.log(`Server listening on http://localhost:${PORT}`);
+      });
+    })
+    .catch((err) => {
+      console.error('Failed to start server:', err);
+      process.exit(1);
+    });
+}

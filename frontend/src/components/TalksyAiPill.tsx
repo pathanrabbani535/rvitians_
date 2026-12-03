@@ -1,4 +1,5 @@
 import { useId, type MouseEvent } from 'react';
+import { SnowCapOverlay, type SeasonalAtmosphereMode } from './SeasonalSnowfall';
 
 interface TalksyAiPillProps {
   /** Compact badge for the chat top bar vs. full floating launcher pill */
@@ -9,6 +10,8 @@ interface TalksyAiPillProps {
   ariaLabel?: string;
   onClick?: (e: MouseEvent<HTMLAnchorElement>) => void;
   className?: string;
+  snowActive?: boolean;
+  seasonMode?: SeasonalAtmosphereMode;
 }
 
 /**
@@ -73,6 +76,8 @@ export function TalksyAiPill({
   ariaLabel,
   onClick,
   className = '',
+  snowActive = false,
+  seasonMode = 'auto',
 }: TalksyAiPillProps) {
   const isSm = size === 'sm';
   const sizeClasses = isSm
@@ -81,6 +86,7 @@ export function TalksyAiPill({
 
   const innerContent = (
     <>
+      <SnowCapOverlay active={snowActive && !isSm} mode={seasonMode} />
       {/* Wide & mid outer chromatic bloom behind dark fill */}
       <span className="talksy-glow-layer talksy-glow-wide" aria-hidden="true" />
       <span className="talksy-glow-layer talksy-glow-mid" aria-hidden="true" />

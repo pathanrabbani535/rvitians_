@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { PersistenceHook } from './mongoPersistence.ts';
 import type {
   ConceptualBrief,
   ProjectRequestRecord,
@@ -130,12 +131,18 @@ export class ProjectRequestRepository {
   private readonly indexFile: string;
   private readonly socialLinksFile: string;
   private writeQueue: Promise<void> = Promise.resolve();
+  private persistenceHook: PersistenceHook | null = null;
+  private pendingSyncs: Promise<void>[] = [];
 
   constructor(storageDir = path.join(process.cwd(), 'storage')) {
     this.storageDir = path.resolve(storageDir);
     this.requestsDir = path.join(this.storageDir, 'requests');
     this.indexFile = path.join(this.requestsDir, 'index.json');
     this.socialLinksFile = path.join(this.storageDir, 'social-links.json');
+  }
+
+  public setPersistenceHook(hook: PersistenceHook | null): void {
+    this.persistenceHook = hook;
   }
 
   private ensureDirs(): void {
@@ -163,6 +170,19 @@ export class ProjectRequestRepository {
     const tempPath = `${targetPath}.${crypto.randomBytes(6).toString('hex')}.tmp`;
     fs.writeFileSync(tempPath, JSON.stringify(data, null, 2), 'utf8');
     fs.renameSync(tempPath, targetPath);
+
+    if (this.persistenceHook) {
+      if (targetPath === this.indexFile && this.persistenceHook.saveRequestsIndex) {
+        this.pendingSyncs.push(this.persistenceHook.saveRequestsIndex(data as unknown[]));
+      } else if (targetPath === this.socialLinksFile && this.persistenceHook.saveSocialLinks) {
+        this.pendingSyncs.push(this.persistenceHook.saveSocialLinks(data as unknown[]));
+      } else if (
+        targetPath.startsWith(`${this.requestsDir}${path.sep}`) &&
+        this.persistenceHook.saveProjectRequest
+      ) {
+        this.pendingSyncs.push(this.persistenceHook.saveProjectRequest(data as Record<string, unknown>));
+      }
+    }
   }
 
   private readIndexSync(): RequestIndexEntry[] {
@@ -186,7 +206,14 @@ export class ProjectRequestRepository {
   }
 
   private enqueue<T>(fn: () => T | Promise<T>): Promise<T> {
-    const next = this.writeQueue.then(() => fn());
+    const next = this.writeQueue.then(async () => {
+      const result = await fn();
+      if (this.pendingSyncs.length > 0) {
+        const batch = this.pendingSyncs.splice(0, this.pendingSyncs.length);
+        await Promise.all(batch);
+      }
+      return result;
+    });
     this.writeQueue = next.then(
       () => undefined,
       () => undefined,

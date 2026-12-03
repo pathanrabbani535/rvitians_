@@ -5,6 +5,7 @@ export type AppRoute =
   | '/solutions'
   | '/products'
   | '/portfolio'
+  | '/buildx'
   | '/careers'
   | '/contact'
   | '/chat'
@@ -189,7 +190,10 @@ export interface ScopedProjectDraft {
   deploymentPreference: string;
   discoveryState?: {
     stage?: ConversationStage;
+    conversationMode?: 'greeting' | 'advisory' | 'project_scoping' | 'quotation' | 'support';
     intent?: string;
+    lastTopic?: string;
+    lastUserQuestion?: string;
     projectCategory?: string;
     categoryLocked?: boolean;
     projectPurpose?: string;
@@ -202,6 +206,7 @@ export interface ScopedProjectDraft {
     summaryConfirmed?: boolean;
     askedForName?: boolean;
     leadStep?: LeadCaptureStep;
+    pendingEmailFix?: string;
     readyToConfirmEnquiry?: boolean;
     submissionStatus?: 'idle' | 'pending' | 'submitted' | 'failed';
     targetUsers?: string;
