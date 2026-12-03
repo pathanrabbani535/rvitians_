@@ -45,6 +45,7 @@ const CAREERS_FILE = path.join(STORAGE_DIR, 'careers.json');
 const repository = new ProjectRequestRepository(STORAGE_DIR);
 const ccStore = new CommandCenterStore(repository, STORAGE_DIR);
 let mongoPersistence: MongoPersistence | null = null;
+let mongoStatus: { connected: boolean; dbName?: string; error?: string } = { connected: false };
 
 const chatRateLimiter = new SlidingWindowRateLimiter(60_000, 45);
 const submitRateLimiter = new SlidingWindowRateLimiter(60_000, 30);
@@ -293,17 +294,42 @@ function handleContactSubmission(req: Request, res: Response): void {
 
 let appPromise: Promise<express.Express> | null = null;
 
+function copySeedDirIfNeeded(targetDir: string, seedDir: string): void {
+  if (targetDir === seedDir || !fs.existsSync(seedDir)) return;
+  if (!fs.existsSync(targetDir)) {
+    fs.mkdirSync(targetDir, { recursive: true });
+  }
+  const files = ['command-center.json', 'inquiries.json', 'careers.json', 'social-links.json'];
+  for (const f of files) {
+    const src = path.join(seedDir, f);
+    const dst = path.join(targetDir, f);
+    if (fs.existsSync(src) && !fs.existsSync(dst)) {
+      fs.copyFileSync(src, dst);
+    }
+  }
+}
+
 export async function createApp(): Promise<express.Express> {
   const mongoUri = process.env.MONGODB_URI?.trim().replace(/^["']|["']$/g, '');
   if (mongoUri) {
     const dbName = (process.env.MONGODB_DB_NAME?.trim().replace(/^["']|["']$/g, '') || 'rvitians');
-    const mongo = new MongoPersistence(mongoUri, dbName);
-    await mongo.connect();
-    await mongo.hydrateToStorageDir(STORAGE_DIR, SEED_DIR);
-    repository.setPersistenceHook(mongo);
-    ccStore.setPersistenceHook(mongo);
-    mongoPersistence = mongo;
-    console.log(`[RVITians] MongoDB connected (${dbName})`);
+    try {
+      const mongo = new MongoPersistence(mongoUri, dbName);
+      await mongo.connect();
+      await mongo.hydrateToStorageDir(STORAGE_DIR, SEED_DIR);
+      repository.setPersistenceHook(mongo);
+      ccStore.setPersistenceHook(mongo);
+      mongoPersistence = mongo;
+      mongoStatus = { connected: true, dbName };
+      console.log(`[RVITians] MongoDB connected (${dbName})`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      mongoStatus = { connected: false, dbName, error: msg };
+      console.error('[RVITians] MongoDB connection failed, falling back to local seed:', msg);
+      copySeedDirIfNeeded(STORAGE_DIR, SEED_DIR);
+    }
+  } else {
+    copySeedDirIfNeeded(STORAGE_DIR, SEED_DIR);
   }
 
   const app = express();
@@ -490,6 +516,19 @@ export async function createApp(): Promise<express.Express> {
   });
 
   // --- Admin Console Authentication Endpoints (Fail-Closed Secondary Dev Server) ---
+  app.get('/api/rvit/health', (_req, res) => {
+    res.json({
+      ok: true,
+      vercel: Boolean(process.env.VERCEL),
+      mongo: mongoStatus,
+      auth: {
+        hasEnvAdminPassword: Boolean((process.env.RVIT_ADMIN_PASSWORD || '').trim()),
+        hasCrewDevPassword: Boolean((process.env.RVIT_CREW_DEV_PASSWORD || '').trim()),
+        adminUsersCount: ccStore.listAdminUsers().length,
+      },
+    });
+  });
+
   app.get('/api/rvit/admin/verify', (req, res) => {
     const previewAllowed =
       process.env.NODE_ENV !== 'production' && process.env.RVIT_ALLOW_PREVIEW_AUTH === 'true';
