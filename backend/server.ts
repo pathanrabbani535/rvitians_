@@ -34,8 +34,10 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.join(__dirname, '.env') });
 
 const PORT = Number(process.env.PORT) || 3000;
-const ROOT_DIR = path.resolve(__dirname, '..');
-const SEED_DIR = path.join(__dirname, 'storage');
+const SEED_DIR = fs.existsSync(path.join(__dirname, 'storage'))
+  ? path.join(__dirname, 'storage')
+  : path.resolve(__dirname, '..', 'backend', 'storage');
+const ROOT_DIR = path.resolve(SEED_DIR, '..', '..');
 const STORAGE_DIR = process.env.VERCEL ? path.join('/tmp', 'rvitians-storage') : SEED_DIR;
 const INQUIRIES_FILE = path.join(STORAGE_DIR, 'inquiries.json');
 const CAREERS_FILE = path.join(STORAGE_DIR, 'careers.json');
