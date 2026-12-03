@@ -134,11 +134,67 @@ function extractAdminToken(req: Request): string {
   return cookies[ADMIN_COOKIE_NAME] || '';
 }
 
+const revokedTokenHashes = new Set<string>();
+
+function getSessionSigningKey(): Buffer {
+  const seed =
+    process.env.RVIT_SESSION_SECRET ||
+    process.env.RVIT_ADMIN_PASSWORD ||
+    process.env.MONGODB_URI ||
+    'rvit-local-dev-session-key';
+  return crypto.createHash('sha256').update(seed).digest();
+}
+
+function signStatelessToken(payload: Record<string, unknown>): string {
+  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', getSessionSigningKey()).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifyStatelessToken<T extends { exp?: number }>(token: string): T | null {
+  if (!token || revokedTokenHashes.has(hashSecret(token))) return null;
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0) return null;
+  const body = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  if (!body || !sig) return null;
+  const expectedSig = crypto.createHmac('sha256', getSessionSigningKey()).update(body).digest('base64url');
+  if (sig.length !== expectedSig.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(sig, 'utf8'), Buffer.from(expectedSig, 'utf8'))) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as T;
+    if (typeof parsed.exp === 'number' && Date.now() > parsed.exp) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 function verifyAdminSession(req: Request): AdminSession | null {
   const rawToken = extractAdminToken(req);
   if (!rawToken) return null;
   const tokenHash = hashSecret(rawToken);
-  const session = adminSessions.get(tokenHash);
+  let session = adminSessions.get(tokenHash);
+  if (!session) {
+    const signed = verifyStatelessToken<{
+      kind?: string;
+      mode?: 'password' | 'preview';
+      exp?: number;
+      rollNumber?: string;
+    }>(rawToken);
+    if (signed && signed.kind === 'admin' && signed.mode && typeof signed.exp === 'number') {
+      session = {
+        tokenHash,
+        mode: signed.mode,
+        expiresAt: signed.exp,
+        ...(signed.rollNumber ? { rollNumber: signed.rollNumber } : {}),
+      };
+    }
+  }
   if (!session) return null;
   if (Date.now() > session.expiresAt) {
     adminSessions.delete(tokenHash);
@@ -513,12 +569,19 @@ export async function createApp(): Promise<express.Express> {
       return;
     }
 
-    const rawToken = crypto.randomBytes(32).toString('hex');
+    const expiresAt = Date.now() + ADMIN_SESSION_TTL_MS;
+    const rawToken = signStatelessToken({
+      kind: 'admin',
+      mode,
+      exp: expiresAt,
+      ...(authenticatedRollNumber ? { rollNumber: authenticatedRollNumber } : {}),
+      jti: crypto.randomBytes(12).toString('hex'),
+    });
     const tokenHash = hashSecret(rawToken);
     adminSessions.set(tokenHash, {
       tokenHash,
       mode,
-      expiresAt: Date.now() + ADMIN_SESSION_TTL_MS,
+      expiresAt,
       ...(authenticatedRollNumber ? { rollNumber: authenticatedRollNumber } : {}),
     });
 
@@ -544,7 +607,9 @@ export async function createApp(): Promise<express.Express> {
   app.post('/api/rvit/admin/logout', (req, res) => {
     const rawToken = extractAdminToken(req);
     if (rawToken) {
-      adminSessions.delete(hashSecret(rawToken));
+      const h = hashSecret(rawToken);
+      adminSessions.delete(h);
+      revokedTokenHashes.add(h);
     }
     res.setHeader(
       'Set-Cookie',
@@ -1255,9 +1320,16 @@ export async function createApp(): Promise<express.Express> {
     const sid = parseCrewCookie(req);
     if (!sid) return null;
     const sess = crewSessions.get(sid);
-    if (!sess) return null;
-    const profile = crewProfiles.get(sess.rollNumber);
-    return profile ? { sid, ...sess, profile } : null;
+    if (sess) {
+      const profile = crewProfiles.get(sess.rollNumber);
+      return profile ? { sid, ...sess, profile } : null;
+    }
+    const signed = verifyStatelessToken<{ kind?: string; rollNumber?: string; csrfToken?: string; exp?: number }>(sid);
+    if (signed && signed.kind === 'crew' && signed.rollNumber && signed.csrfToken) {
+      const profile = crewProfiles.get(signed.rollNumber);
+      return profile ? { sid, rollNumber: signed.rollNumber, csrfToken: signed.csrfToken, profile } : null;
+    }
+    return null;
   }
 
   app.post('/api/rvit/crew/login', applyRateLimit(loginRateLimiter), (req, res) => {
@@ -1291,9 +1363,15 @@ export async function createApp(): Promise<express.Express> {
       res.status(401).json({ ok: false, error: 'Invalid roll number or password.' });
       return;
     }
-    const sid = crypto.randomBytes(24).toString('hex');
     const csrfToken = crypto.randomBytes(24).toString('hex');
-    crewSessions.set(sid, { rollNumber: matched.rollNumber.toUpperCase(), csrfToken });
+    const rollUpper = matched.rollNumber.toUpperCase();
+    const sid = signStatelessToken({
+      kind: 'crew',
+      rollNumber: rollUpper,
+      csrfToken,
+      exp: Date.now() + ADMIN_SESSION_TTL_MS,
+    });
+    crewSessions.set(sid, { rollNumber: rollUpper, csrfToken });
     res.setHeader('Set-Cookie', `rvit_crew_sid=${encodeURIComponent(sid)}; Path=/; HttpOnly; SameSite=Lax`);
     res.json({ ok: true, crew: matched, csrfToken });
   });
@@ -1309,7 +1387,10 @@ export async function createApp(): Promise<express.Express> {
 
   app.post('/api/rvit/crew/logout', (req, res) => {
     const sid = parseCrewCookie(req);
-    if (sid) crewSessions.delete(sid);
+    if (sid) {
+      crewSessions.delete(sid);
+      revokedTokenHashes.add(hashSecret(sid));
+    }
     res.setHeader('Set-Cookie', 'rvit_crew_sid=; Path=/; HttpOnly; Max-Age=0; SameSite=Lax');
     res.json({ ok: true });
   });
