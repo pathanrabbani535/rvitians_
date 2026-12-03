@@ -294,9 +294,9 @@ function handleContactSubmission(req: Request, res: Response): void {
 let appPromise: Promise<express.Express> | null = null;
 
 export async function createApp(): Promise<express.Express> {
-  const mongoUri = process.env.MONGODB_URI?.trim();
+  const mongoUri = process.env.MONGODB_URI?.trim().replace(/^["']|["']$/g, '');
   if (mongoUri) {
-    const dbName = process.env.MONGODB_DB_NAME?.trim() || 'rvitians';
+    const dbName = (process.env.MONGODB_DB_NAME?.trim().replace(/^["']|["']$/g, '') || 'rvitians');
     const mongo = new MongoPersistence(mongoUri, dbName);
     await mongo.connect();
     await mongo.hydrateToStorageDir(STORAGE_DIR, SEED_DIR);
@@ -2016,7 +2016,10 @@ export async function createApp(): Promise<express.Express> {
 
 export function getApp(): Promise<express.Express> {
   if (!appPromise) {
-    appPromise = createApp();
+    appPromise = createApp().catch((err) => {
+      appPromise = null;
+      throw err;
+    });
   }
   return appPromise;
 }

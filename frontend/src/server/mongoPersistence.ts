@@ -53,6 +53,8 @@ export class MongoPersistence implements PersistenceHook {
     this.uri = uri;
     this.client = new MongoClient(uri, {
       serverSelectionTimeoutMS: 10_000,
+      autoSelectFamily: false,
+      family: 4,
     });
     this.dbName = dbName;
   }
@@ -63,6 +65,7 @@ export class MongoPersistence implements PersistenceHook {
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code;
       const syscall = (err as { syscall?: string })?.syscall;
+      const msg = err instanceof Error ? err.message : '';
       if (
         this.uri.startsWith('mongodb+srv://') &&
         syscall === 'querySrv' &&
@@ -71,6 +74,16 @@ export class MongoPersistence implements PersistenceHook {
         dns.setServers(['8.8.8.8', '1.1.1.1']);
         this.client = new MongoClient(this.uri, {
           serverSelectionTimeoutMS: 10_000,
+          autoSelectFamily: false,
+          family: 4,
+        });
+        await this.client.connect();
+      } else if (msg.includes('tlsv1 alert') || msg.includes('SSL routines')) {
+        await new Promise((r) => setTimeout(r, 500));
+        this.client = new MongoClient(this.uri, {
+          serverSelectionTimeoutMS: 10_000,
+          autoSelectFamily: false,
+          family: 4,
         });
         await this.client.connect();
       } else {
