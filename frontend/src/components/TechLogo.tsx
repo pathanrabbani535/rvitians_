@@ -30,10 +30,10 @@ export function RVWordmark({
 }) {
   return (
     <span
-      className={`inline-flex items-center justify-center overflow-hidden rounded-lg bg-[#050C1E] ring-1 ring-slate-900/15 dark:ring-blue-400/30 shadow-xs shrink-0 ${className}`}
+      className={`inline-flex items-center justify-center overflow-hidden rounded-lg bg-white/95 ring-1 ring-slate-900/15 dark:ring-white/25 shadow-xs shrink-0 ${className}`}
     >
       <img
-        src={withBasePath('/assets/aistudio/image_b5101d3d.png')}
+        src={withBasePath('/assets/rvitians-logo.png')}
         alt="RVITians"
         className={`w-auto object-contain pointer-events-none select-none ${imgClassName}`}
       />

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { withBasePath } from '../../utils/basePath';
 import {
   ArrowRight,
   BarChart3,
@@ -458,9 +459,13 @@ export function AuthGateShell({
 
             <div className="cc-auth-stagger-1">
               <div className="cc-auth-logo-row">
-                <span className="cc-auth-rv-glyph">RV</span>
-                <span className="cc-auth-logo-divider" aria-hidden="true" />
-                <span className="cc-auth-logo-name">RVITians</span>
+                <span className="inline-flex items-center rounded-xl bg-white/95 px-3 py-1.5 shadow-sm ring-1 ring-white/25">
+                  <img
+                    src={withBasePath('/assets/rvitians-logo.png')}
+                    alt="RVITians"
+                    className="h-8 w-auto object-contain select-none"
+                  />
+                </span>
               </div>
               <p className="cc-auth-logo-motto">Building Technology. Creating Possibilities.</p>
 
@@ -518,8 +523,13 @@ export function AuthGateShell({
           <div className="cc-auth-form-pane">
             <div className="cc-auth-pane-topbar cc-auth-stagger-1">
               <div className="cc-auth-mobile-brand">
-                <span className="cc-auth-rv-glyph" style={{ fontSize: 18 }}>RV</span>
-                <span style={{ fontWeight: 700, fontSize: 15 }}>RVITians</span>
+                <span className="inline-flex items-center rounded-lg bg-white/95 px-2.5 py-1 shadow-xs ring-1 ring-slate-200">
+                  <img
+                    src={withBasePath('/assets/rvitians-logo.png')}
+                    alt="RVITians"
+                    className="h-6 w-auto object-contain select-none"
+                  />
+                </span>
               </div>
 
               {/* Segmented Sun / Moon Pill Toggle matching reference */}

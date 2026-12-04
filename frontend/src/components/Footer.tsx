@@ -73,9 +73,14 @@ export function Footer({ onNavigate, seasonalActive, seasonMode }: FooterProps) 
             <a
               href="/"
               onClick={(e) => go(e, '/')}
-              className="inline-flex items-center text-white font-display text-xl font-extrabold tracking-tight"
+              aria-label="RVITians Home"
+              className="inline-flex items-center rounded-xl bg-white/95 px-3 py-1.5 shadow-sm ring-1 ring-white/20 transition-transform hover:scale-[1.02]"
             >
-              RVITians
+              <img
+                src={withBasePath('/assets/rvitians-logo.png')}
+                alt="RVITians"
+                className="h-8 w-auto object-contain select-none"
+              />
             </a>
             <p className="text-xs font-medium text-blue-300 leading-relaxed">
               {COMPANY_META.interpretation}

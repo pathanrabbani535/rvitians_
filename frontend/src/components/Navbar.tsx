@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { SERVICES_DETAILED } from '../data/siteData';
 import type { AppRoute } from '../types/rvitians';
+import { withBasePath } from '../utils/basePath';
 import { smoothScrollToSection } from './CursorFollower';
 
 const SERVICE_NAV_ICONS: Record<string, LucideIcon> = {
@@ -228,24 +229,25 @@ export function Navbar({
   return (
     <header className={headerClasses}>
       <div className="max-w-[1400px] mx-auto pl-4 sm:pl-6 lg:pl-10 xl:pl-[84px] pr-2 sm:pr-4 lg:pr-2 xl:pr-2 h-16 sm:h-[70px] flex items-center justify-between gap-2 sm:gap-3">
-        {/* Zone 1: Clean Text Brand Wordmark */}
+        {/* Zone 1: Official RVITians Brand Logo */}
         <a
           href="/"
           onClick={(e) => {
             e.preventDefault();
             handleLinkClick('/');
           }}
-          className={`pointer-events-auto inline-flex items-center shrink-0 font-display text-lg sm:text-xl font-extrabold tracking-tight px-3.5 py-1.5 rounded-full border transition-[background-color,border-color,color,box-shadow] duration-200 ${
+          aria-label="RVITians Home"
+          className={`pointer-events-auto inline-flex items-center shrink-0 px-3 py-1 rounded-full border bg-white/95 backdrop-blur-md transition-[border-color,box-shadow,transform] duration-200 hover:scale-[1.02] ${
             isHeroTop
-              ? 'border-transparent bg-transparent text-white [text-shadow:0_2px_12px_rgba(2,6,23,0.85)]'
-              : currentRoute === '/'
-                ? isLight
-                  ? 'bg-white/95 text-slate-900 border-slate-200/90 shadow-sm backdrop-blur-md'
-                  : 'bg-[#050918]/85 text-white border-white/20 shadow-sm backdrop-blur-md'
-                : 'border-transparent bg-transparent text-slate-900 dark:text-white'
+              ? 'border-white/60 shadow-[0_4px_20px_rgba(2,6,23,0.45)]'
+              : 'border-slate-200/90 dark:border-white/20 shadow-sm'
           }`}
         >
-          RVITians
+          <img
+            src={withBasePath('/assets/rvitians-logo.png')}
+            alt="RVITians"
+            className="h-7 sm:h-8 w-auto object-contain select-none"
+          />
         </a>
 
         {/* Zone 2: Single Unified Circular-Cornered Capsule Bar (Navs + Search + Theme Toggle + Start a Project) */}
