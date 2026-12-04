@@ -65,7 +65,8 @@ export function Footer({ onNavigate, seasonalActive, seasonMode }: FooterProps) 
       <FooterSeasonalCollection active={seasonalActive} mode={seasonMode} />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-sky-500/45 to-transparent"
+        className="pointer-events-none absolute top-0 inset-x-0 h-px opacity-60"
+        style={{ background: 'linear-gradient(to right, transparent, var(--rvit-season-accent), transparent)' }}
       />
       <div className="relative z-20 max-w-7xl mx-auto px-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10 pb-12 border-b border-slate-800">

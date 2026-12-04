@@ -9,6 +9,8 @@ import { PortfolioModal } from './components/PortfolioModal';
 import { QuickFinderModal } from './components/QuickFinderModal';
 import {
   isWinterSeason,
+  resolveActiveSeason,
+  SEASON_THEMES,
   SeasonalSnowfall,
   type SeasonalAtmosphereMode,
 } from './components/SeasonalSnowfall';
@@ -159,6 +161,20 @@ export default function App() {
     return isWinterSeason();
   });
   const [adminSeasonMode, setAdminSeasonMode] = useState<SeasonalAtmosphereMode>('auto');
+  const activeSeason = resolveActiveSeason(adminSeasonMode);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const isCcRoute = currentRoute === '/admin' || currentRoute === '/crew';
+    if (activeSeason && !isCcRoute) {
+      root.setAttribute('data-season', activeSeason);
+    } else {
+      root.removeAttribute('data-season');
+    }
+    return () => {
+      root.removeAttribute('data-season');
+    };
+  }, [activeSeason, currentRoute]);
 
   useEffect(() => {
     try {
@@ -550,16 +566,24 @@ export default function App() {
             <ArrowUp className="w-4 h-4" aria-hidden="true" />
           </button>
 
-          {adminSeasonMode !== 'off' && (
+          {adminSeasonMode !== 'off' && activeSeason && (
             <button
               type="button"
               onClick={() => setSnowEnabled((prev) => !prev)}
               aria-label={snowEnabled ? 'Pause seasonal effect' : 'Enable seasonal effect'}
               aria-pressed={snowEnabled}
-              title={snowEnabled ? 'Seasonal Effect: On' : 'Seasonal Effect: Off'}
+              title={`${SEASON_THEMES[activeSeason].label} — Effect ${snowEnabled ? 'On' : 'Off'}`}
+              style={
+                snowEnabled
+                  ? {
+                      borderColor: 'var(--rvit-season-border)',
+                      color: 'var(--rvit-season-accent)',
+                    }
+                  : undefined
+              }
               className={`p-2.5 rounded-xl border shadow-md transition-all duration-300 ${
                 snowEnabled
-                  ? 'bg-sky-50 dark:bg-sky-950/80 border-sky-300 dark:border-sky-500/50 text-sky-600 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/80'
+                  ? 'bg-white/95 dark:bg-[#0B1120]/95 hover:scale-105'
                   : 'bg-white dark:bg-[#0B1120] border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >

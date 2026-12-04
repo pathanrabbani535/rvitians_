@@ -11,6 +11,58 @@ export type SeasonalAtmosphereMode =
 
 export type ActiveSeason = 'winter' | 'spring' | 'summer' | 'monsoon' | 'autumn';
 
+export interface SeasonColorTheme {
+  id: ActiveSeason;
+  label: string;
+  accentLight: string;
+  accentDark: string;
+  badgeTextLight: string;
+  badgeTextDark: string;
+}
+
+export const SEASON_THEMES: Record<ActiveSeason, SeasonColorTheme> = {
+  winter: {
+    id: 'winter',
+    label: 'Winter Frost',
+    accentLight: '#0284c7',
+    accentDark: '#38bdf8',
+    badgeTextLight: '#0369a1',
+    badgeTextDark: '#7dd3fc',
+  },
+  spring: {
+    id: 'spring',
+    label: 'Spring Blossom',
+    accentLight: '#db2777',
+    accentDark: '#f472b6',
+    badgeTextLight: '#be185d',
+    badgeTextDark: '#f9a8d4',
+  },
+  summer: {
+    id: 'summer',
+    label: 'Summer Radiance',
+    accentLight: '#d97706',
+    accentDark: '#fbbf24',
+    badgeTextLight: '#b45309',
+    badgeTextDark: '#fcd34d',
+  },
+  monsoon: {
+    id: 'monsoon',
+    label: 'Monsoon Mist',
+    accentLight: '#0d9488',
+    accentDark: '#2dd4bf',
+    badgeTextLight: '#0f766e',
+    badgeTextDark: '#5eead4',
+  },
+  autumn: {
+    id: 'autumn',
+    label: 'Autumn Amber',
+    accentLight: '#ea580c',
+    accentDark: '#fb923c',
+    badgeTextLight: '#c2410c',
+    badgeTextDark: '#fdba74',
+  },
+};
+
 interface SeasonalSnowfallProps {
   enabled: boolean;
   theme: 'light' | 'dark';
